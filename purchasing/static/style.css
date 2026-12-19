@@ -1,0 +1,61 @@
+:root {
+  --bg: #fbfbfa; --fg: #1d1d1f; --muted: #6b6b70; --line: #e3e3e0; --accent: #2a5bd7;
+  --ok: #1f7a3f; --err: #b3261e; --have: #eef6ef; --skip: #f3f3f2; --input: #fff;
+  font-family: system-ui, -apple-system, "Segoe UI", sans-serif; font-size: 14px;
+}
+@media (prefers-color-scheme: dark) {
+  :root { --bg: #17171a; --fg: #e8e8ea; --muted: #9a9aa2; --line: #2e2e33; --accent: #7ea2ff;
+    --ok: #6fcf8e; --err: #ff8a80; --have: #1b2a20; --skip: #222226; --input: #1f1f23; }
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--fg); }
+a { color: var(--accent); }
+main { padding: 1rem 1.5rem 4rem; max-width: 1600px; }
+header.top { display: flex; gap: 1.5rem; align-items: center; padding: .6rem 1.5rem; border-bottom: 1px solid var(--line); position: sticky; top: 0; background: var(--bg); z-index: 2; }
+header.top .brand { font-weight: 650; color: var(--fg); text-decoration: none; }
+header.top nav { display: flex; gap: 1rem; }
+header.top nav a { text-decoration: none; color: var(--muted); }
+header.top nav a[aria-current] { color: var(--fg); font-weight: 600; }
+#save-status { margin-left: auto; font-size: 12px; color: var(--muted); }
+#save-status.ok { color: var(--ok); } #save-status.error { color: var(--err); }
+h1 { font-size: 1.5rem; margin: .5rem 0 1rem; }
+h2 { font-size: 1.1rem; margin: 2rem 0 .5rem; }
+h3 { font-size: 1rem; margin: 1.5rem 0 .5rem; }
+.muted, .hint { color: var(--muted); }
+.hint { font-size: 13px; margin: .25rem 0 .75rem; }
+table.grid { border-collapse: collapse; width: 100%; }
+table.grid th, table.grid td { border-bottom: 1px solid var(--line); padding: 3px 6px; text-align: left; vertical-align: middle; }
+table.grid thead th { font-size: 12px; color: var(--muted); font-weight: 600; white-space: nowrap; }
+table.grid tr.group th { padding-top: 14px; font-size: 12px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
+.num { text-align: right !important; }
+.scroll { overflow-x: auto; }
+input, select, textarea, button { font: inherit; color: inherit; }
+table.grid input:not([type=checkbox]), table.grid select { width: 100%; min-width: 7rem; border: 1px solid transparent; background: transparent; padding: 3px 4px; border-radius: 4px; }
+table.grid input:hover, table.grid select:hover { border-color: var(--line); }
+table.grid input:focus, table.grid select:focus { border-color: var(--accent); background: var(--input); outline: none; }
+table.grid input.qty { min-width: 3.5rem; width: 4.5rem; text-align: right; }
+table.grid input.short { min-width: 5rem; }
+table.grid input.wide { min-width: 14rem; }
+input.invalid { border-color: var(--err) !important; }
+.variant-col { text-align: center !important; background: color-mix(in srgb, var(--accent) 5%, transparent); }
+tr.status-have td { background: var(--have); }
+tr.status-skip td { background: var(--skip); color: var(--muted); }
+tr.status-skip input { text-decoration: line-through; color: var(--muted); }
+tr.covered td { color: var(--muted); }
+.tag { display: inline-block; font-size: 11px; padding: 1px 6px; border-radius: 10px; border: 1px solid var(--line); color: var(--muted); text-decoration: none; }
+.tag.build { border-color: var(--ok); color: var(--ok); }
+.inline-form { display: flex; flex-wrap: wrap; gap: .75rem; align-items: end; }
+.inline-form label { display: flex; flex-direction: column; font-size: 12px; color: var(--muted); gap: 2px; }
+.inline-form label.grow { flex: 1; }
+.inline-form input, .inline-form select { padding: 5px 7px; border: 1px solid var(--line); border-radius: 5px; background: var(--input); }
+.inline-form input.qty { width: 5rem; }
+button { padding: 5px 12px; border-radius: 5px; border: 1px solid var(--accent); background: var(--accent); color: #fff; cursor: pointer; }
+button.small { padding: 2px 8px; font-size: 12px; }
+button.danger { background: transparent; border-color: var(--line); color: var(--err); }
+.project-head { display: flex; align-items: center; gap: 1rem; }
+input.h1 { font-size: 1.5rem; font-weight: 650; border: 1px solid transparent; background: transparent; padding: 2px 4px; margin: .5rem 0; flex: 1; border-radius: 5px; }
+input.h1:focus { border-color: var(--accent); outline: none; }
+.meta { display: flex; gap: .75rem; align-items: center; font-size: 13px; color: var(--muted); }
+.meta input { border: 1px solid var(--line); border-radius: 5px; padding: 3px 6px; min-width: 28rem; background: var(--input); }
+textarea.notes { width: 100%; margin-top: .5rem; border: 1px solid var(--line); border-radius: 5px; padding: 6px; background: var(--input); }
+td.nowrap { white-space: nowrap; }

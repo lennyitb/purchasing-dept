@@ -1,0 +1,31 @@
+{% extends "base.html" %}
+{% set nav = 'projects' %}
+{% block content %}
+<h1>Projects</h1>
+{% if projects %}
+<table class="grid">
+  <thead><tr><th>Project</th><th class="num">Lines</th><th class="num">Variants</th><th>Building</th><th>Notes</th></tr></thead>
+  <tbody>
+  {% for p in projects %}
+    <tr>
+      <td><a href="/projects/{{ p.id }}">{{ p.name }}</a></td>
+      <td class="num">{{ p.line_count }}</td>
+      <td class="num">{{ p.variant_count }}</td>
+      <td>{% if p.building_count %}<span class="tag build">{{ p.building_count }} variant{{ 's' if p.building_count != 1 }}</span>{% endif %}</td>
+      <td class="muted">{{ p.notes|truncate(90) }}</td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% else %}
+<p class="muted">No projects yet. Add one below, or import a BOM with <code>purchasing-import file.json</code> or <code>POST /api/import</code>.</p>
+{% endif %}
+
+<h2>New project</h2>
+<form method="post" action="/projects" class="inline-form">
+  <label>Name <input name="name" required></label>
+  <label>Source doc <input name="source_url" type="url" placeholder="https://"></label>
+  <label class="grow">Notes <input name="notes"></label>
+  <button>Add project</button>
+</form>
+{% endblock %}

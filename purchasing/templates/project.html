@@ -1,0 +1,97 @@
+{% extends "base.html" %}
+{% set nav = 'projects' %}
+{% block title %}{{ p.name }} · Purchasing dept{% endblock %}
+{% block content %}
+<div class="project-head">
+  <input class="h1" value="{{ p.name }}" data-api="/api/projects/{{ p.id }}" data-field="name" aria-label="Project name">
+  <button class="danger small" data-delete="/api/projects/{{ p.id }}" data-confirm="Delete {{ p.name }} and all its lines and variants?" data-then="/">Delete project</button>
+</div>
+<div class="meta">
+  <label>Source doc <input type="url" value="{{ p.source_url }}" data-api="/api/projects/{{ p.id }}" data-field="source_url" placeholder="https://"></label>
+  {% if p.source_url %}<a href="{{ p.source_url }}" target="_blank" rel="noopener">open</a>{% endif %}
+</div>
+<textarea class="notes" rows="2" placeholder="Project notes" data-api="/api/projects/{{ p.id }}" data-field="notes">{{ p.notes }}</textarea>
+
+<h2>Variants</h2>
+<p class="hint">Each variant is a full BOM made of the lines ticked in its column below. Tick <b>Build</b> and set how many to put a variant on the shopping list.</p>
+<table class="grid variants">
+  <thead><tr><th>Variant</th><th class="num">Lines</th><th>Build</th><th class="num">How many</th><th>Notes</th><th></th></tr></thead>
+  <tbody>
+  {% for v in p.variants %}
+  <tr>
+    <td><input value="{{ v.name }}" data-api="/api/variants/{{ v.id }}" data-field="name" aria-label="Variant name"></td>
+    <td class="num">{{ v.lines|length }}</td>
+    <td><input type="checkbox" {% if v.building %}checked{% endif %} data-api="/api/variants/{{ v.id }}" data-field="building" aria-label="Build {{ v.name }}"></td>
+    <td class="num"><input type="number" min="0" step="1" class="qty" value="{{ v.build_qty }}" data-api="/api/variants/{{ v.id }}" data-field="build_qty" aria-label="How many {{ v.name }}"></td>
+    <td><input class="wide" value="{{ v.notes }}" data-api="/api/variants/{{ v.id }}" data-field="notes" aria-label="Notes"></td>
+    <td><button class="danger small" data-delete="/api/variants/{{ v.id }}" data-confirm="Delete variant {{ v.name }}? Its lines stay in the project.">Delete</button></td>
+  </tr>
+  {% else %}
+  <tr><td colspan="6" class="muted">No variants yet. A project needs at least one to be built.</td></tr>
+  {% endfor %}
+  </tbody>
+</table>
+<form method="post" action="/projects/{{ p.id }}/variants" class="inline-form">
+  <label>New variant <input name="name" required></label>
+  <label>Start with the lines of
+    <select name="copy_from"><option value="">no lines</option>
+    {% for v in p.variants %}<option value="{{ v.id }}">{{ v.name }}</option>{% endfor %}
+    </select>
+  </label>
+  <button>Add variant</button>
+</form>
+
+<h2>Lines</h2>
+<div class="scroll">
+<table class="grid lines">
+  <thead><tr>
+    <th>Function</th><th>Spec</th><th class="num">Qty</th><th>MPN</th><th>Maker</th><th>Where</th><th>Notes</th><th>Status</th>
+    <th title="Pinned: only this exact MPN will do">Pin</th>
+    <th title="Footprint free: package and mount type may change too">FP free</th>
+    {% for v in p.variants %}<th class="variant-col" title="Used by {{ v.name }}">{{ v.name }}</th>{% endfor %}
+    <th></th>
+  </tr></thead>
+  <tbody>
+  {% for cat, lines in groups %}
+    <tr class="group"><th colspan="{{ 11 + p.variants|length }}">{{ cat or 'Uncategorized' }}</th></tr>
+  {% for l in lines %}
+    {% set api = '/api/lines/' ~ l.id %}
+    <tr class="status-{{ l.status }}">
+      <td><input class="wide" value="{{ l.function }}" data-api="{{ api }}" data-field="function" aria-label="Function"></td>
+      <td><input class="wide" value="{{ l.spec }}" data-api="{{ api }}" data-field="spec" aria-label="Spec" placeholder="what it must do"></td>
+      <td class="num"><input type="number" min="0" step="any" class="qty" value="{{ '%g' % l.qty }}" data-api="{{ api }}" data-field="qty" aria-label="Qty per build"></td>
+      <td><input value="{{ l.mpn }}" data-api="{{ api }}" data-field="mpn" aria-label="MPN"></td>
+      <td><input value="{{ l.manufacturer }}" data-api="{{ api }}" data-field="manufacturer" aria-label="Manufacturer"></td>
+      <td><input class="short" value="{{ l.supplier_hint }}" data-api="{{ api }}" data-field="supplier_hint" aria-label="Supplier hint"></td>
+      <td><input class="wide" value="{{ l.notes }}" data-api="{{ api }}" data-field="notes" aria-label="Notes"></td>
+      <td><select data-api="{{ api }}" data-field="status" aria-label="Status">
+        {% for s in statuses %}<option value="{{ s }}" {% if l.status == s %}selected{% endif %}>{{ {'order':'Order','have':'Have it','skip':'Skip'}[s] }}</option>{% endfor %}
+      </select></td>
+      <td><input type="checkbox" {% if l.pinned %}checked{% endif %} data-api="{{ api }}" data-field="pinned" aria-label="Pinned"></td>
+      <td><input type="checkbox" {% if l.footprint_free %}checked{% endif %} data-api="{{ api }}" data-field="footprint_free" aria-label="Footprint free"></td>
+      {% for v in p.variants %}
+      <td class="variant-col"><input type="checkbox" {% if v.id in l.variant_ids %}checked{% endif %} data-member="/api/variants/{{ v.id }}/lines/{{ l.id }}" aria-label="{{ v.name }} uses this line"></td>
+      {% endfor %}
+      <td><button class="danger small" data-delete="{{ api }}" data-confirm="Delete line {{ l.function }}?" aria-label="Delete line">✕</button></td>
+    </tr>
+  {% endfor %}
+  {% else %}
+    <tr><td colspan="{{ 11 + p.variants|length }}" class="muted">No lines yet.</td></tr>
+  {% endfor %}
+  </tbody>
+</table>
+</div>
+
+<h3 id="add-line">Add a line</h3>
+<form method="post" action="/projects/{{ p.id }}/lines" class="inline-form">
+  <label>Function <input name="function" required placeholder="what it's for"></label>
+  <label>Category <input name="category" list="categories"></label>
+  <datalist id="categories">{% for c in categories %}<option value="{{ c }}">{% endfor %}</datalist>
+  <label>Spec <input name="spec" placeholder="100 nF, ≥16 V, 0805"></label>
+  <label>Qty <input name="qty" type="number" min="0" step="any" value="1" class="qty"></label>
+  <label>MPN <input name="mpn"></label>
+  <label>Maker <input name="manufacturer"></label>
+  <button>Add line</button>
+</form>
+<p class="hint">New lines go into every variant. Untick the variants that don't use them.</p>
+{% endblock %}

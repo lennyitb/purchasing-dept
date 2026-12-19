@@ -1,0 +1,32 @@
+{% extends "base.html" %}
+{% set nav = 'inventory' %}
+{% block title %}Inventory · Purchasing dept{% endblock %}
+{% block content %}
+<h1>Inventory</h1>
+<p class="hint">Parts on hand, shared by every project. Items with an MPN are subtracted from the shopping list when a line's MPN matches.</p>
+<table class="grid">
+  <thead><tr><th>Description</th><th>MPN</th><th class="num">Qty</th><th>Location</th><th>Notes</th><th></th></tr></thead>
+  <tbody>
+  {% for i in items %}{% set api = '/api/inventory/' ~ i.id %}
+  <tr>
+    <td><input class="wide" value="{{ i.description }}" data-api="{{ api }}" data-field="description" aria-label="Description"></td>
+    <td><input value="{{ i.mpn }}" data-api="{{ api }}" data-field="mpn" aria-label="MPN"></td>
+    <td class="num"><input type="number" step="any" class="qty" value="{{ i.qty }}" data-api="{{ api }}" data-field="qty" aria-label="Qty"></td>
+    <td><input value="{{ i.location }}" data-api="{{ api }}" data-field="location" aria-label="Location"></td>
+    <td><input class="wide" value="{{ i.notes }}" data-api="{{ api }}" data-field="notes" aria-label="Notes"></td>
+    <td><button class="danger small" data-delete="{{ api }}" data-confirm="Delete {{ i.description }}?" aria-label="Delete">✕</button></td>
+  </tr>
+  {% else %}
+  <tr><td colspan="6" class="muted">Nothing recorded yet.</td></tr>
+  {% endfor %}
+  </tbody>
+</table>
+<h2>Add stock</h2>
+<form method="post" action="/inventory" class="inline-form">
+  <label>Description <input name="description" required></label>
+  <label>MPN <input name="mpn"></label>
+  <label>Qty <input name="qty" type="number" step="any" value="1" class="qty"></label>
+  <label>Location <input name="location" placeholder="wall bin B3"></label>
+  <button>Add</button>
+</form>
+{% endblock %}

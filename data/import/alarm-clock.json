@@ -1,0 +1,375 @@
+{
+  "project": {
+    "name": "Alarm clock",
+    "source_url": "https://claude.ai/artifact/UfNQyYBaF4cYkztV4TCQfH",
+    "notes": "Imported once from the 'Alarm clock prototype BOM' doc (2026-12-19). This app is now the source of truth. The OLED variant is a first guess: pick the actual display and check the power lines."
+  },
+  "lines": [
+    {
+      "key": "pico",
+      "category": "Electronics",
+      "function": "Microcontroller with WiFi",
+      "spec": "RP2350 board with WiFi, Pico footprint",
+      "qty": 1,
+      "mpn": "SC1633",
+      "manufacturer": "Raspberry Pi",
+      "supplier_hint": "Digi-Key",
+      "notes": "Pico 2 W. Backordered to Feb 8. Open question: SC1634 (WH, with headers) for the breadboard?",
+      "status": "skip"
+    },
+    {
+      "key": "switch",
+      "category": "Electronics",
+      "function": "STOP and SNOOZE switches",
+      "spec": "Snap-action switch, V15 body, M3 mounting, 22.2 mm hole pitch",
+      "qty": 3,
+      "mpn": "V-15-1C25",
+      "manufacturer": "Omron",
+      "supplier_hint": "Digi-Key",
+      "notes": "2 needed, 1 spare.",
+      "status": "order"
+    },
+    {
+      "key": "slic",
+      "category": "Electronics",
+      "function": "Ringing SLIC for the bell",
+      "spec": "Ringing SLIC, 3.1 to 5.5 V supply, 3.3 V logic, SIP",
+      "qty": 1,
+      "mpn": "AG1171",
+      "manufacturer": "Silvertel",
+      "supplier_hint": "Digi-Key",
+      "notes": "14-SIP, 0.1 in pitch. About 0.33 A typ, 0.48 A max at 5 V while ringing.",
+      "status": "order",
+      "pinned": true
+    },
+    {
+      "key": "encoder",
+      "category": "Electronics",
+      "function": "Alarm-set encoder",
+      "spec": "Rotary encoder, 24 detents, push switch, 6 mm D shaft 20 mm, M7 bushing",
+      "qty": 1,
+      "mpn": "PEC11R-4220F-S0024",
+      "manufacturer": "Bourns",
+      "supplier_hint": "Digi-Key",
+      "notes": "M7 bushing fits the 7.4 mm hole.",
+      "status": "order"
+    },
+    {
+      "key": "hct245",
+      "category": "Electronics",
+      "function": "3.3 V to 5 V level shift for the VFD bus",
+      "spec": "Octal buffer, TTL-level inputs at 5 V, DIP-20",
+      "qty": 2,
+      "mpn": "SN74HCT245N",
+      "manufacturer": "Texas Instruments",
+      "supplier_hint": "Digi-Key",
+      "notes": "1 spare. One direction only: never read the VFD through it.",
+      "status": "order",
+      "pinned": true
+    },
+    {
+      "key": "usbc",
+      "category": "Electronics",
+      "function": "USB-C power input",
+      "spec": "USB-C sink breakout with CC resistors, 5 V out",
+      "qty": 1,
+      "mpn": "4090",
+      "manufacturer": "Adafruit",
+      "supplier_hint": "Digi-Key",
+      "status": "order",
+      "footprint_free": true
+    },
+    {
+      "key": "led",
+      "category": "Electronics",
+      "function": "Alarm indicator LED",
+      "spec": "5 mm red diffused LED",
+      "qty": 2,
+      "mpn": "WP7113ID",
+      "manufacturer": "Kingbright",
+      "notes": "1 spare.",
+      "status": "have"
+    },
+    {
+      "key": "psu",
+      "category": "Electronics",
+      "function": "5 V USB-C wall supply",
+      "spec": "USB-C power supply, 5 V, 3 A or more",
+      "qty": 1,
+      "manufacturer": "Raspberry Pi or similar",
+      "notes": "Worst case about 2.1 A: VFD turn-on 1.5 A, ringer 0.5 A, Pico 0.1 A.",
+      "status": "skip",
+      "footprint_free": true
+    },
+    {
+      "key": "vfd",
+      "category": "Electronics",
+      "function": "Display (VFD)",
+      "spec": "Graphic VFD 128x64, parallel bus, 5 V",
+      "qty": 1,
+      "mpn": "GU128X64-800B",
+      "manufacturer": "Noritake",
+      "supplier_hint": "eBay",
+      "status": "have"
+    },
+    {
+      "key": "oled",
+      "category": "Electronics",
+      "function": "Display (big OLED)",
+      "spec": "Large OLED, 2.4 in or bigger, SPI or I2C, 3.3 V logic",
+      "qty": 1,
+      "notes": "Placeholder: pick the panel. Mounting screws and bulk cap may change too.",
+      "status": "order"
+    },
+    {
+      "key": "ringer",
+      "category": "Electronics",
+      "function": "Bell ringer",
+      "spec": "WE 500-type telephone ringer",
+      "qty": 1,
+      "status": "have"
+    },
+    {
+      "key": "wwvb",
+      "category": "Electronics",
+      "function": "WWVB time receiver (optional)",
+      "spec": "60 kHz WWVB receiver module",
+      "qty": 1,
+      "supplier_hint": "Universal-Solder",
+      "notes": "CANADUINO or ES100. Not on Digi-Key.",
+      "status": "skip"
+    },
+    {
+      "key": "c470",
+      "category": "Passives",
+      "function": "AG1171 supply cap (C2)",
+      "spec": "Aluminum electrolytic, 470 uF ±20%, 16 V or more, THT",
+      "qty": 1,
+      "mpn": "ECA-1CM471",
+      "manufacturer": "Panasonic",
+      "notes": "Swapped in for the backordered EEU-FR1C471.",
+      "status": "order"
+    },
+    {
+      "key": "c1000",
+      "category": "Passives",
+      "function": "5 V bulk at the VFD (turn-on surge)",
+      "spec": "Aluminum electrolytic, 1000 uF ±20%, 16 V or more, THT",
+      "qty": 1,
+      "mpn": "EEU-FR1C102",
+      "manufacturer": "Panasonic",
+      "status": "order"
+    },
+    {
+      "key": "c100n",
+      "category": "Passives",
+      "function": "Decoupling, AG1171 C1 and C3",
+      "spec": "Ceramic, 100 nF, 16 V or more, THT",
+      "qty": 10,
+      "mpn": "K104K15X7RF5TL2",
+      "manufacturer": "Vishay",
+      "status": "have"
+    },
+    {
+      "key": "c10n",
+      "category": "Passives",
+      "function": "AG1171 C4",
+      "spec": "Ceramic, 10 nF, 16 V or more, THT",
+      "qty": 2,
+      "mpn": "K103K15X7RF53L2",
+      "manufacturer": "Vishay",
+      "status": "have"
+    },
+    {
+      "key": "tvs",
+      "category": "Passives",
+      "function": "Tip/Ring protection (AG1171 D1)",
+      "spec": "TVS diode, 82 V standoff class, about 600 W, THT",
+      "qty": 2,
+      "mpn": "P6KE82A",
+      "manufacturer": "Littelfuse",
+      "notes": "Not on the wall: the zeners there top out at 20 V.",
+      "status": "order"
+    },
+    {
+      "key": "d4004",
+      "category": "Passives",
+      "function": "AG1171 D2 to D5",
+      "spec": "Rectifier diode, 1 A, 400 V or more, THT (or one MB4S bridge)",
+      "qty": 4,
+      "mpn": "1N4004-T",
+      "manufacturer": "Diodes Inc",
+      "status": "have"
+    },
+    {
+      "key": "d4148",
+      "category": "Passives",
+      "function": "AG1171 D6: keeps PD from being driven high",
+      "spec": "Small-signal diode, 1N4148 class, THT",
+      "qty": 2,
+      "mpn": "1N4148",
+      "manufacturer": "onsemi",
+      "status": "have"
+    },
+    {
+      "key": "schottky",
+      "category": "Passives",
+      "function": "5 V rail into Pico VSYS (USB can stay plugged in)",
+      "spec": "Schottky diode, 1 A, 20 V or more, THT",
+      "qty": 2,
+      "mpn": "1N5819",
+      "notes": "Wall bin, swapped in for 1N5817.",
+      "status": "have"
+    },
+    {
+      "key": "rled",
+      "category": "Passives",
+      "function": "LED resistor",
+      "spec": "Resistor, 220 to 330 ohm, 1/4 W, THT",
+      "qty": 1,
+      "status": "have"
+    },
+    {
+      "key": "inserts",
+      "category": "Mechanical",
+      "function": "Heat-set inserts",
+      "spec": "M3 heat-set insert, about 3 to 4 mm long, for 4.0 mm holes",
+      "qty": 12,
+      "mpn": "4256",
+      "manufacturer": "Adafruit",
+      "supplier_hint": "Digi-Key",
+      "notes": "Sold as a 50 pack. 4256 is the 3 mm one; the 4 mm 4255 is backordered. Check fit in the 4.0 mm holes.",
+      "status": "order"
+    },
+    {
+      "key": "rod",
+      "category": "Mechanical",
+      "function": "Hinge pins, cut 42.6 and 86.2 mm",
+      "spec": "1/8 in (3.175 mm) stainless or steel rod, 150 mm or more",
+      "qty": 1,
+      "mpn": "95609A310",
+      "manufacturer": "McMaster-Carr",
+      "supplier_hint": "McMaster",
+      "notes": "12 in dowel pin stock, $13.39. Fits the 3.2 mm saddles; ream with a 1/8 in drill if prints run tight.",
+      "status": "order"
+    },
+    {
+      "key": "spring",
+      "category": "Mechanical",
+      "function": "Lever return springs",
+      "spec": "Compression spring, about 1 in free length, 0.3 in OD, 0.248 in ID, about 5 lbf/in",
+      "qty": 2,
+      "mpn": "9434K56",
+      "manufacturer": "McMaster-Carr",
+      "supplier_hint": "McMaster",
+      "notes": "Sold as a 5 pack, $6.45. About 1 N at rest, 3.7 N pressed. Over the 5 mm post.",
+      "status": "order"
+    },
+    {
+      "key": "m3x16",
+      "category": "Mechanical",
+      "function": "V-15 switches to deck ribs",
+      "spec": "M3 x 16 pan head, any drive, steel or stainless",
+      "qty": 4,
+      "mpn": "29316",
+      "manufacturer": "Keystone",
+      "supplier_hint": "Digi-Key",
+      "notes": "10 bought. Sticks out about 2.7 mm past the rib; room for a nut.",
+      "status": "order"
+    },
+    {
+      "key": "m3x10",
+      "category": "Mechanical",
+      "function": "Base to shell corner bosses",
+      "spec": "M3 x 10 pan head, stainless, head fits a 6.6 mm counterbore",
+      "qty": 4,
+      "mpn": "RM3X10MM-2701",
+      "manufacturer": "APM Hexseal",
+      "supplier_hint": "Digi-Key",
+      "notes": "335-1148-ND, sold in 10s.",
+      "status": "order"
+    },
+    {
+      "key": "m3x8",
+      "category": "Mechanical",
+      "function": "Deck to wall pads",
+      "spec": "M3 x 8 pan head, steel or stainless",
+      "qty": 4,
+      "mpn": "RM3X8MM-2701",
+      "manufacturer": "APM Hexseal",
+      "supplier_hint": "Digi-Key",
+      "notes": "335-1149-ND, sold in 10s.",
+      "status": "order"
+    },
+    {
+      "key": "m3x6",
+      "category": "Mechanical",
+      "function": "VFD to front bosses",
+      "spec": "M3 x 6 pan head, steel or stainless",
+      "qty": 4,
+      "mpn": "RM3X6MM-2701",
+      "manufacturer": "APM Hexseal",
+      "supplier_hint": "Digi-Key",
+      "notes": "335-1156-ND, sold in 10s.",
+      "status": "order"
+    },
+    {
+      "key": "setscrew",
+      "category": "Mechanical",
+      "function": "Lever pad, tunes the switch gap",
+      "spec": "M3 x 8 set screw, flat point, stainless",
+      "qty": 2,
+      "mpn": "92605A102",
+      "manufacturer": "McMaster-Carr",
+      "supplier_hint": "McMaster",
+      "notes": "25 pack, $4.12. Flat tip so it doesn't chew the plunger.",
+      "status": "order"
+    },
+    {
+      "key": "m25x8",
+      "category": "Mechanical",
+      "function": "Deck up into the cover posts",
+      "spec": "M2.5 x 8 pan head, self-taps a 2.2 mm printed hole",
+      "qty": 2,
+      "mpn": "RM2.5X8-2701",
+      "manufacturer": "APM Hexseal",
+      "supplier_hint": "Digi-Key",
+      "status": "order"
+    },
+    {
+      "key": "feet",
+      "category": "Mechanical",
+      "function": "Base feet",
+      "spec": "Rubber bumper, about 12.7 mm dia, fits 13 x 1.5 mm recess",
+      "qty": 4,
+      "mpn": "SJ5312",
+      "manufacturer": "3M",
+      "status": "have"
+    }
+  ],
+  "variants": [
+    {
+      "name": "VFD",
+      "notes": "Preferred.",
+      "building": true,
+      "build_qty": 1,
+      "lines": "all",
+      "exclude": [
+        "oled"
+      ]
+    },
+    {
+      "name": "Big OLED",
+      "notes": "Fallback if the VFD doesn't work out.",
+      "building": false,
+      "build_qty": 1,
+      "lines": "all",
+      "exclude": [
+        "vfd",
+        "hct245",
+        "c1000",
+        "m3x6"
+      ]
+    }
+  ]
+}

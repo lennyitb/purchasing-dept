@@ -1,0 +1,110 @@
+"""Import a project BOM from a JSON file.
+
+Format (see data/import/alarm-clock.json):
+
+    {
+      "project":  {"name": "...", "notes": "...", "source_url": "..."},
+      "lines":    [{"key": "vfd", "function": "...", "qty": 1, "mpn": "...",
+                    "status": "order" | "have" | "skip", ...}],
+      "variants": [{"name": "VFD", "building": true, "build_qty": 1,
+                    "lines": "all" | ["key", ...], "exclude": ["key", ...],
+                    "qty": {"key": 2}}],
+      "inventory": [{"description": "...", "mpn": "...", "qty": 10}]
+    }
+
+`key` is only used inside the file to say which variants use a line.
+Claude Docs BOMs are turned into this format once; after that the app's own
+database is the source of truth.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+from pathlib import Path
+
+from . import db, store
+
+
+class ImportError_(ValueError):
+    pass
+
+
+def import_bom(conn, data: dict, replace: bool = False) -> int:
+    proj = data.get("project") or {}
+    name = (proj.get("name") or "").strip()
+    if not name:
+        raise ImportError_("project.name is required")
+    existing = store.find_project(conn, name)
+    if existing:
+        if not replace:
+            raise ImportError_(f"project {name!r} already exists (use replace)")
+        store.delete_project(conn, existing["id"])
+
+    project_id = store.create_project(
+        conn, name, proj.get("notes", ""), proj.get("source_url", "")
+    )
+    keys: dict[str, int] = {}
+    order: list[int] = []
+    for i, line in enumerate(data.get("lines", []), start=1):
+        key = line.get("key") or f"line{i}"
+        if key in keys:
+            raise ImportError_(f"duplicate line key {key!r}")
+        fields = {k: v for k, v in line.items() if k != "key"}
+        fields.setdefault("position", i)
+        keys[key] = store.create_line(conn, project_id, fields)
+        order.append(keys[key])
+
+    for v in data.get("variants", []):
+        wanted = v.get("lines", "all")
+        if wanted == "all":
+            ids = list(order)
+        else:
+            missing = [k for k in wanted if k not in keys]
+            if missing:
+                raise ImportError_(f"variant {v.get('name')!r}: unknown lines {missing}")
+            ids = [keys[k] for k in wanted]
+        exclude = v.get("exclude", [])
+        missing = [k for k in exclude if k not in keys]
+        if missing:
+            raise ImportError_(f"variant {v.get('name')!r}: unknown lines {missing}")
+        ids = [i for i in ids if i not in {keys[k] for k in exclude}]
+        vid = store.create_variant(
+            conn,
+            project_id,
+            v["name"],
+            notes=v.get("notes", ""),
+            build_qty=v.get("build_qty", 1),
+            building=v.get("building", False),
+            line_ids=ids,
+        )
+        for k, q in (v.get("qty") or {}).items():
+            if k not in keys:
+                raise ImportError_(f"variant {v['name']!r}: unknown line {k!r} in qty")
+            store.set_variant_line(conn, vid, keys[k], q)
+
+    for item in data.get("inventory", []):
+        store.create_inventory(conn, item)
+    return project_id
+
+
+def main(argv: list[str] | None = None) -> int:
+    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    ap.add_argument("files", nargs="+", type=Path)
+    ap.add_argument("--db", default=None, help="database path (default $PD_DB_PATH)")
+    ap.add_argument("--replace", action="store_true", help="replace a project with the same name")
+    args = ap.parse_args(argv)
+    conn = db.connect(args.db)
+    for f in args.files:
+        try:
+            pid = import_bom(conn, json.loads(f.read_text()), replace=args.replace)
+        except ImportError_ as e:
+            print(f"{f}: {e}", file=sys.stderr)
+            return 1
+        print(f"{f}: imported as project {pid}")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
