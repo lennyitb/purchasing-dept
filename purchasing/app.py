@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import base64
 import os
 import secrets
 import sqlite3
@@ -15,7 +14,7 @@ from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from pydantic import BaseModel
 
-from . import db, importer, store
+from . import auth, db, importer, store
 
 HERE = Path(__file__).parent
 
@@ -93,11 +92,20 @@ class InventoryPatch(BaseModel):
 
 
 class Settings:
-    def __init__(self, db_path: str | None = None, password: str | None = None):
-        self.db_path = db_path or os.environ.get("PD_DB_PATH", "purchasing.db")
-        # When set, every request needs HTTP basic auth with this password
-        # (any user name). Leave unset only behind another auth layer.
+    def __init__(
+        self,
+        db_path: str | None = None,
+        password: str | None = None,
+        auth: str | None = None,
+    ):
+        self.db_path = db_path or str(db.DEFAULT_DB_PATH)
+        # A fixed password from the environment. Otherwise it is set once on /setup.
         self.password = password if password is not None else os.environ.get("PD_PASSWORD", "")
+        # "required" (default) or "open" (no login; only behind another auth layer).
+        self.auth = auth or os.environ.get("PD_AUTH", "required")
+
+
+OPEN_PATHS = ("/healthz", "/setup", "/static/")
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:
@@ -108,24 +116,63 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     templates = Jinja2Templates(directory=HERE / "templates")
     app.mount("/static", StaticFiles(directory=HERE / "static"), name="static")
 
+    def stored_hash() -> str | None:
+        return auth.get_setting(conn, "password_hash")
+
+    setup_token = None
+    if settings.auth != "open" and not settings.password and not stored_hash():
+        setup_token = secrets.token_urlsafe(18)
+        print(f"No password set. Open /setup with setup token: {setup_token}", flush=True)
+    app.state.setup_token = setup_token
+
     @app.middleware("http")
-    async def basic_auth(request: Request, call_next):
-        if settings.password and request.url.path != "/healthz":
-            header = request.headers.get("authorization", "")
-            ok = False
-            if header.lower().startswith("basic "):
-                try:
-                    _, _, pw = base64.b64decode(header[6:]).decode().partition(":")
-                    ok = secrets.compare_digest(pw, settings.password)
-                except Exception:
-                    ok = False
-            if not ok:
-                return Response(
-                    "auth required",
-                    status_code=401,
-                    headers={"WWW-Authenticate": 'Basic realm="purchasing"'},
-                )
+    async def require_login(request: Request, call_next):
+        path = request.url.path
+        if settings.auth == "open" or path.startswith(OPEN_PATHS):
+            return await call_next(request)
+        if not settings.password and not stored_hash():
+            return RedirectResponse("/setup", status_code=303)
+        pw = auth.basic_password(request.headers.get("authorization", ""))
+        if settings.password:
+            ok = pw is not None and secrets.compare_digest(pw, settings.password)
+        else:
+            ok = pw is not None and auth.check_password(pw, stored_hash())
+        if not ok:
+            return Response(
+                "Login required. Any user name, and the app's password.",
+                status_code=401,
+                headers={"WWW-Authenticate": 'Basic realm="purchasing"'},
+            )
         return await call_next(request)
+
+    @app.get("/setup", response_class=HTMLResponse)
+    def setup_page(request: Request):
+        done = bool(settings.password or stored_hash() or settings.auth == "open")
+        return templates.TemplateResponse(request, "setup.html", {"done": done, "error": None})
+
+    @app.post("/setup", response_class=HTMLResponse)
+    def setup_submit(
+        request: Request,
+        token: str = Form(...),
+        password: str = Form(...),
+        confirm: str = Form(...),
+    ):
+        def fail(msg: str):
+            return templates.TemplateResponse(
+                request, "setup.html", {"done": False, "error": msg}, status_code=400
+            )
+
+        if settings.password or stored_hash() or not app.state.setup_token:
+            return templates.TemplateResponse(request, "setup.html", {"done": True, "error": None})
+        if not secrets.compare_digest(token.strip(), app.state.setup_token):
+            return fail("That setup token is wrong.")
+        if len(password) < 10:
+            return fail("Use at least 10 characters.")
+        if password != confirm:
+            return fail("The two passwords differ.")
+        auth.set_setting(conn, "password_hash", auth.hash_password(password))
+        app.state.setup_token = None
+        return RedirectResponse("/", status_code=303)
 
     def get_conn() -> sqlite3.Connection:
         return app.state.conn

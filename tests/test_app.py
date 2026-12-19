@@ -56,3 +56,30 @@ def test_password(tmp_path):
     assert c.get("/", headers={"Authorization": good}).status_code == 200
     bad = "Basic " + base64.b64encode(b"lenny:no").decode()
     assert c.get("/", headers={"Authorization": bad}).status_code == 401
+
+
+def test_first_run_setup(tmp_path):
+    app = create_app(Settings(db_path=str(tmp_path / "s.db"), password=""))
+    c = TestClient(app)
+    token = app.state.setup_token
+    assert token
+    r = c.get("/", follow_redirects=False)
+    assert r.status_code == 303 and r.headers["location"] == "/setup"
+    assert c.get("/api/projects", follow_redirects=False).status_code == 303
+    assert c.get("/setup").status_code == 200
+    bad = c.post("/setup", data={"token": "nope", "password": "longenough1", "confirm": "longenough1"})
+    assert bad.status_code == 400
+    short = c.post("/setup", data={"token": token, "password": "short", "confirm": "short"})
+    assert short.status_code == 400
+    ok = c.post("/setup", data={"token": token, "password": "longenough1", "confirm": "longenough1"},
+                follow_redirects=False)
+    assert ok.status_code == 303
+    # Token is spent; the password now gates everything.
+    again = c.post("/setup", data={"token": token, "password": "otherpass12", "confirm": "otherpass12"})
+    assert "already set" in again.text
+    assert c.get("/").status_code == 401
+    good = "Basic " + base64.b64encode(b"x:longenough1").decode()
+    assert c.get("/", headers={"Authorization": good}).status_code == 200
+    # A restart doesn't hand out a new token.
+    app2 = create_app(Settings(db_path=str(tmp_path / "s.db"), password=""))
+    assert app2.state.setup_token is None

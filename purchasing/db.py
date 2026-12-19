@@ -10,7 +10,9 @@ import os
 import sqlite3
 from pathlib import Path
 
-DEFAULT_DB_PATH = Path(os.environ.get("PD_DB_PATH", "purchasing.db"))
+DEFAULT_DB_PATH = Path(
+    os.environ.get("PD_DB_PATH") or os.environ.get("DATABASE_PATH") or "purchasing.db"
+)
 
 MIGRATIONS: list[str] = [
     # 1: projects, lines, variants, inventory
@@ -71,6 +73,13 @@ MIGRATIONS: list[str] = [
         qty         REAL NOT NULL DEFAULT 0,
         location    TEXT NOT NULL DEFAULT '',
         notes       TEXT NOT NULL DEFAULT ''
+    );
+    """,
+    # 2: app settings (login password hash)
+    """
+    CREATE TABLE settings (
+        key    TEXT PRIMARY KEY,
+        value  TEXT NOT NULL
     );
     """,
 ]

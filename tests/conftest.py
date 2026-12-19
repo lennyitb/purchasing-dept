@@ -22,4 +22,4 @@ def alarm_clock():
 
 @pytest.fixture
 def client(tmp_path):
-    return TestClient(create_app(Settings(db_path=str(tmp_path / "t.db"), password="")))
+    return TestClient(create_app(Settings(db_path=str(tmp_path / "t.db"), auth="open")))

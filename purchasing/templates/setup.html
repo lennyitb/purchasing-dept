@@ -1,0 +1,17 @@
+{% extends "base.html" %}
+{% block title %}Set up · Purchasing dept{% endblock %}
+{% block content %}
+<h1>Set the password</h1>
+{% if done %}
+<p>The password is already set. <a href="/">Go to your projects</a>.</p>
+{% else %}
+<p class="hint">The app printed a one-time setup token when it started (in its container log). It stops working once the password is set. After this, log in with any user name and this password.</p>
+{% if error %}<p class="error">{{ error }}</p>{% endif %}
+<form method="post" action="/setup" class="stack-form">
+  <label>Setup token <input name="token" required autocomplete="off"></label>
+  <label>Password <input name="password" type="password" required minlength="10" autocomplete="new-password"></label>
+  <label>Again <input name="confirm" type="password" required minlength="10" autocomplete="new-password"></label>
+  <button>Set password</button>
+</form>
+{% endif %}
+{% endblock %}

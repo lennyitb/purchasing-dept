@@ -39,8 +39,12 @@ uvicorn --factory purchasing.app:create_app --reload
 pytest
 ```
 
-Set `PD_PASSWORD` to require HTTP basic auth (any user name) on everything
-except `/healthz`. Do this whenever the app is reachable from the internet.
+Login is HTTP basic auth: any user name, one password. On first start with no
+password the app prints a one-time setup token to its log and serves only
+`/setup`, where you enter the token and choose the password (stored as a
+PBKDF2 hash in the database). `PD_PASSWORD` sets a fixed password instead, and
+`PD_AUTH=open` turns login off (only behind another auth layer; tests use it).
+`PD_DB_PATH` (or `DATABASE_PATH`) picks the database file.
 
 Docker: `docker build -t purchasing . && docker run -p 8000:8000 -v pd:/data -e PD_PASSWORD=... purchasing`.
 
