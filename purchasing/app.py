@@ -6,6 +6,7 @@ import os
 import secrets
 import sqlite3
 from pathlib import Path
+from urllib.parse import quote
 from typing import Literal
 
 from fastapi import Depends, FastAPI, Form, HTTPException, Request
@@ -103,9 +104,14 @@ class Settings:
         self.password = password if password is not None else os.environ.get("PD_PASSWORD", "")
         # "required" (default) or "open" (no login; only behind another auth layer).
         self.auth = auth or os.environ.get("PD_AUTH", "required")
+        # PD_RESET_PASSWORD=1 forgets the stored password at startup, so a new
+        # setup token is printed. Remove it again after setting a new password.
+        self.reset_password = os.environ.get("PD_RESET_PASSWORD", "") == "1"
 
 
-OPEN_PATHS = ("/healthz", "/setup", "/static/")
+OPEN_PATHS = ("/healthz", "/setup", "/login", "/static/")
+SESSION_COOKIE = "pd_session"
+SESSION_DAYS = 90
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:
@@ -116,11 +122,51 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     templates = Jinja2Templates(directory=HERE / "templates")
     app.mount("/static", StaticFiles(directory=HERE / "static"), name="static")
 
+    if settings.reset_password:
+        auth.delete_setting(conn, "password_hash")
+        print("PD_RESET_PASSWORD=1: stored password forgotten.", flush=True)
+
     def stored_hash() -> str | None:
         return auth.get_setting(conn, "password_hash")
 
+    def password_set() -> bool:
+        return bool(settings.password or stored_hash())
+
+    def password_ok(pw: str | None) -> bool:
+        if pw is None:
+            return False
+        if settings.password:
+            return secrets.compare_digest(pw, settings.password)
+        h = stored_hash()
+        return bool(h) and auth.check_password(pw, h)
+
+    def session_key() -> str:
+        # Tied to the password: changing or resetting it signs everyone out.
+        return (settings.password and auth.hash_fast(settings.password)) or stored_hash() or ""
+
+    def secret() -> str:
+        s = auth.get_setting(conn, "session_secret")
+        if not s:
+            s = secrets.token_hex(32)
+            auth.set_setting(conn, "session_secret", s)
+        return s
+
+    def signed_in(request: Request) -> bool:
+        return auth.check_session(request.cookies.get(SESSION_COOKIE, ""), secret(), session_key())
+
+    def start_session(response: Response, request: Request) -> Response:
+        response.set_cookie(
+            SESSION_COOKIE,
+            auth.make_session(secret(), session_key(), SESSION_DAYS),
+            max_age=SESSION_DAYS * 86400,
+            httponly=True,
+            secure=request.url.scheme == "https",
+            samesite="lax",
+        )
+        return response
+
     setup_token = None
-    if settings.auth != "open" and not settings.password and not stored_hash():
+    if settings.auth != "open" and not password_set():
         setup_token = secrets.token_urlsafe(18)
         print(f"No password set. Open /setup with setup token: {setup_token}", flush=True)
     app.state.setup_token = setup_token
@@ -130,39 +176,71 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         path = request.url.path
         if settings.auth == "open" or path.startswith(OPEN_PATHS):
             return await call_next(request)
-        if not settings.password and not stored_hash():
+        if not password_set():
             return RedirectResponse("/setup", status_code=303)
-        pw = auth.basic_password(request.headers.get("authorization", ""))
-        if settings.password:
-            ok = pw is not None and secrets.compare_digest(pw, settings.password)
-        else:
-            ok = pw is not None and auth.check_password(pw, stored_hash())
-        if not ok:
-            return Response(
-                "Login required. Any user name, and the app's password.",
+        if signed_in(request):
+            return await call_next(request)
+        # Scripts and Claude can send the password as HTTP basic auth.
+        if password_ok(auth.basic_password(request.headers.get("authorization", ""))):
+            return await call_next(request)
+        if path.startswith("/api/"):
+            return Response('{"detail": "sign in required"}', status_code=401,
+                            media_type="application/json")
+        nxt = path + (("?" + request.url.query) if request.url.query else "")
+        return RedirectResponse(f"/login?next={quote(nxt)}", status_code=303)
+
+    def safe_next(nxt: str) -> str:
+        return nxt if nxt.startswith("/") and not nxt.startswith("//") else "/"
+
+    @app.get("/login", response_class=HTMLResponse)
+    def login_page(request: Request, next: str = "/"):
+        if not password_set() and settings.auth != "open":
+            return RedirectResponse("/setup", status_code=303)
+        return templates.TemplateResponse(
+            request, "login.html", {"next": safe_next(next), "error": None}
+        )
+
+    @app.post("/login")
+    def login_submit(
+        request: Request,
+        username: str = Form(""),
+        password: str = Form(...),
+        next: str = Form("/"),
+    ):
+        if not password_ok(password):
+            return templates.TemplateResponse(
+                request, "login.html",
+                {"next": safe_next(next), "error": "Wrong password.", "username": username},
                 status_code=401,
-                headers={"WWW-Authenticate": 'Basic realm="purchasing"'},
             )
-        return await call_next(request)
+        return start_session(RedirectResponse(safe_next(next), status_code=303), request)
+
+    @app.post("/logout")
+    def logout():
+        r = RedirectResponse("/login", status_code=303)
+        r.delete_cookie(SESSION_COOKIE)
+        return r
 
     @app.get("/setup", response_class=HTMLResponse)
     def setup_page(request: Request):
-        done = bool(settings.password or stored_hash() or settings.auth == "open")
+        done = password_set() or settings.auth == "open"
         return templates.TemplateResponse(request, "setup.html", {"done": done, "error": None})
 
     @app.post("/setup", response_class=HTMLResponse)
     def setup_submit(
         request: Request,
         token: str = Form(...),
+        username: str = Form(""),
         password: str = Form(...),
         confirm: str = Form(...),
     ):
         def fail(msg: str):
             return templates.TemplateResponse(
-                request, "setup.html", {"done": False, "error": msg}, status_code=400
+                request, "setup.html",
+                {"done": False, "error": msg, "username": username}, status_code=400,
             )
 
-        if settings.password or stored_hash() or not app.state.setup_token:
+        if password_set() or not app.state.setup_token:
             return templates.TemplateResponse(request, "setup.html", {"done": True, "error": None})
         if not secrets.compare_digest(token.strip(), app.state.setup_token):
             return fail("That setup token is wrong.")
@@ -172,7 +250,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             return fail("The two passwords differ.")
         auth.set_setting(conn, "password_hash", auth.hash_password(password))
         app.state.setup_token = None
-        return RedirectResponse("/", status_code=303)
+        return start_session(RedirectResponse("/", status_code=303), request)
 
     def get_conn() -> sqlite3.Connection:
         return app.state.conn

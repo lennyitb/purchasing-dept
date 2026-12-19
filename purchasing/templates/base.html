@@ -16,6 +16,7 @@
     <a href="/demand" {% if nav == 'demand' %}aria-current="page"{% endif %}>To buy</a>
   </nav>
   <span id="save-status" role="status" aria-live="polite"></span>
+  <form method="post" action="/logout" class="logout"><button class="link">Sign out</button></form>
 </header>
 <main>
 {% block content %}{% endblock %}

@@ -3,15 +3,16 @@
 {% block content %}
 <h1>Set the password</h1>
 {% if done %}
-<p>The password is already set. <a href="/">Go to your projects</a>.</p>
+<p>The password is already set. <a href="/login">Sign in</a>.</p>
 {% else %}
-<p class="hint">The app printed a one-time setup token when it started (in its container log). It stops working once the password is set. After this, log in with any user name and this password.</p>
+<p class="hint">Enter the one-time setup token from the app's log and choose a password. Your password manager can save it here, with the user name below.</p>
 {% if error %}<p class="error">{{ error }}</p>{% endif %}
 <form method="post" action="/setup" class="stack-form">
-  <label>Setup token <input name="token" required autocomplete="off"></label>
-  <label>Password <input name="password" type="password" required minlength="10" autocomplete="new-password"></label>
-  <label>Again <input name="confirm" type="password" required minlength="10" autocomplete="new-password"></label>
-  <button>Set password</button>
+  <label>Setup token <input name="token" required autocomplete="one-time-code" spellcheck="false"></label>
+  <label>User name <input name="username" id="username" autocomplete="username" value="{{ username or 'lenny' }}" required></label>
+  <label>New password <input name="password" id="new-password" type="password" required minlength="10" autocomplete="new-password"></label>
+  <label>New password again <input name="confirm" id="confirm-password" type="password" required minlength="10" autocomplete="new-password"></label>
+  <button>Set password and sign in</button>
 </form>
 {% endif %}
 {% endblock %}

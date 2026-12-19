@@ -1,4 +1,7 @@
-"""Login: HTTP basic auth with one password (any user name).
+"""Login: one password (any user name), kept in a signed session cookie.
+
+The sign-in page is a normal form so password managers save it. Scripts and
+Claude can send the password as HTTP basic auth instead.
 
 The password comes from PD_PASSWORD, or is set once on /setup and stored as a
 salted PBKDF2 hash in the database. Until it is set, the app serves only
@@ -12,6 +15,7 @@ import base64
 import hashlib
 import hmac
 import secrets
+import time
 
 ITERATIONS = 600_000
 
@@ -69,3 +73,33 @@ def set_setting(conn, key: str, value: str) -> None:
             "ON CONFLICT (key) DO UPDATE SET value = excluded.value",
             (key, value),
         )
+
+
+def delete_setting(conn, key: str) -> None:
+    with conn:
+        conn.execute("DELETE FROM settings WHERE key = ?", (key,))
+
+
+def hash_fast(text: str) -> str:
+    return hashlib.sha256(text.encode()).hexdigest()
+
+
+def _sign(secret: str, key: str, expires: int) -> str:
+    msg = f"{expires}|{key}".encode()
+    return hmac.new(secret.encode(), msg, hashlib.sha256).hexdigest()
+
+
+def make_session(secret: str, key: str, days: int) -> str:
+    expires = int(time.time()) + days * 86400
+    return f"{expires}.{_sign(secret, key, expires)}"
+
+
+def check_session(cookie: str, secret: str, key: str) -> bool:
+    if not cookie or not key:
+        return False
+    expires, _, sig = cookie.partition(".")
+    try:
+        exp = int(expires)
+    except ValueError:
+        return False
+    return exp > time.time() and hmac.compare_digest(sig, _sign(secret, key, exp))
