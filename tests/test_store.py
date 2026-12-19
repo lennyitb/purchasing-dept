@@ -93,3 +93,65 @@ def test_import_unknown_key(conn):
     with pytest.raises(importer.ImportError_):
         importer.import_bom(conn, {"project": {"name": "X"}, "lines": [],
                                    "variants": [{"name": "v", "lines": ["nope"]}]})
+
+
+def test_candidates_rank_reject_and_reorder(conn):
+    pid = store.create_project(conn, "P")
+    lid = store.create_line(conn, pid, {"function": "diode", "mpn": "1N5817", "manufacturer": "x"})
+    a = store.create_candidate(conn, lid, {"mpn": "1N5819"})
+    b = store.create_candidate(conn, lid, {"mpn": "SS14"}, rank=1)
+    with pytest.raises(ValueError):
+        store.create_candidate(conn, lid, {"mpn": "ss14"})
+    mpns = [c["mpn"] for c in store.list_candidates(conn, lid)]
+    assert mpns == ["SS14", "1N5817", "1N5819"]
+    store.move_candidate(conn, b, 1)
+    assert [c["mpn"] for c in store.list_candidates(conn, lid)][:2] == ["1N5817", "SS14"]
+    first = store.list_candidates(conn, lid)[0]["id"]
+    store.update_candidate(conn, first, {"rejected": True})
+    detail = store.project_detail(conn, pid)
+    assert detail["lines"][0]["mpn"] == "SS14"  # top non-rejected
+    assert detail["lines"][0]["candidates"][-1]["rejected"] == 1
+    store.reorder_candidates(conn, lid, [a])
+    assert store.list_candidates(conn, lid)[0]["id"] == a
+
+
+def test_demand_uses_any_candidate_stock(conn):
+    pid = store.create_project(conn, "P")
+    v = store.create_variant(conn, pid, "v", build_qty=1, building=True)
+    lid = store.create_line(conn, pid, {"function": "diode", "qty": 5, "mpn": "1N5817"}, [v])
+    store.create_candidate(conn, lid, {"mpn": "1N5819"})
+    store.create_inventory(conn, {"description": "wall bin", "mpn": "1N5819", "qty": 3})
+    item = store.demand(conn)["items"][0]
+    assert item["mpn"] == "1N5817" and item["alternatives"] == 1
+    assert item["on_hand"] == 3 and item["to_buy"] == 2
+
+
+def test_alternatives_file(conn, alarm_clock):
+    import json
+    from pathlib import Path
+    importer.import_bom(conn, alarm_clock)
+    data = json.loads((Path(__file__).parents[1] / "data/import/alarm-clock-alternatives.json").read_text())
+    r = importer.add_alternatives(conn, data)
+    assert r["missing_lines"] == [] and r["added"] > 40
+    again = importer.add_alternatives(conn, data)
+    assert again["added"] == 0
+    lines = {l["function"]: l for l in store.project_detail(conn, 1)["lines"]}
+    enc = lines["Alarm-set encoder"]["candidates"]
+    assert enc[0]["mpn"] == "PEC11R-4220F-S0024" and enc[0]["source"] == "bom"
+    assert len(enc) > 3
+
+
+def test_migration_moves_line_mpns_to_candidates(tmp_path):
+    import sqlite3
+    from purchasing import db
+    path = tmp_path / "old.db"
+    old = sqlite3.connect(path)
+    old.executescript(db.MIGRATIONS[0] + db.MIGRATIONS[1])
+    old.execute("PRAGMA user_version = 2")
+    old.execute("INSERT INTO projects (name) VALUES ('P')")
+    old.execute("INSERT INTO lines (project_id, function, mpn, manufacturer) VALUES (1, 'f', 'ABC', 'M')")
+    old.execute("INSERT INTO lines (project_id, function) VALUES (1, 'g')")
+    old.commit(); old.close()
+    conn = db.connect(path)
+    rows = conn.execute("SELECT line_id, rank, mpn, manufacturer, source FROM candidates").fetchall()
+    assert [tuple(r) for r in rows] == [(1, 1, "ABC", "M", "bom")]

@@ -32,6 +32,40 @@ class ProjectPatch(BaseModel):
     notes: str | None = None
     source_url: str | None = None
 
+class CandidateIn(BaseModel):
+    mpn: str = ""
+    manufacturer: str = ""
+    description: str = ""
+    supplier_hint: str = ""
+    url: str = ""
+    notes: str = ""
+    source: str = "manual"
+    rejected: bool = False
+
+
+class CandidateNew(CandidateIn):
+    rank: int | None = None  # 1 = best; default: last
+
+
+class CandidatePatch(BaseModel):
+    mpn: str | None = None
+    manufacturer: str | None = None
+    description: str | None = None
+    supplier_hint: str | None = None
+    url: str | None = None
+    notes: str | None = None
+    source: str | None = None
+    rejected: bool | None = None
+
+
+class OrderIn(BaseModel):
+    ids: list[int]
+
+
+class MoveIn(BaseModel):
+    delta: int
+
+
 class LineIn(BaseModel):
     function: str
     qty: float = 1
@@ -45,14 +79,13 @@ class LineIn(BaseModel):
     pinned: bool = False
     footprint_free: bool = False
     variant_ids: list[int] | None = None  # default: every variant
+    candidates: list[CandidateIn] = []  # alternatives after `mpn`, best first
 
 class LinePatch(BaseModel):
     function: str | None = None
     qty: float | None = None
     category: str | None = None
     spec: str | None = None
-    mpn: str | None = None
-    manufacturer: str | None = None
     supplier_hint: str | None = None
     notes: str | None = None
     status: Literal["order", "have", "skip"] | None = None
@@ -398,6 +431,49 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     @app.delete("/api/lines/{line_id}", status_code=204)
     def api_line_delete(line_id: int, conn=Depends(get_conn)):
         guard(store.delete_line, conn, line_id)
+
+    @app.get("/api/lines/{line_id}/candidates")
+    def api_candidates(line_id: int, conn=Depends(get_conn)):
+        return guard(store.list_candidates, conn, line_id)
+
+    @app.post("/api/lines/{line_id}/candidates", status_code=201)
+    def api_candidate_create(line_id: int, body: CandidateNew, conn=Depends(get_conn)):
+        cid = guard(store.create_candidate, conn, line_id, body.model_dump(exclude={"rank"}), body.rank)
+        return store.get_candidate(conn, cid)
+
+    @app.put("/api/lines/{line_id}/candidates/order")
+    def api_candidates_order(line_id: int, body: OrderIn, conn=Depends(get_conn)):
+        guard(store.reorder_candidates, conn, line_id, body.ids)
+        return store.list_candidates(conn, line_id)
+
+    @app.patch("/api/candidates/{cand_id}")
+    def api_candidate_patch(cand_id: int, body: CandidatePatch, conn=Depends(get_conn)):
+        guard(store.update_candidate, conn, cand_id, set_fields(body))
+        return store.get_candidate(conn, cand_id)
+
+    @app.post("/api/candidates/{cand_id}/move")
+    def api_candidate_move(cand_id: int, body: MoveIn, conn=Depends(get_conn)):
+        guard(store.move_candidate, conn, cand_id, body.delta)
+        return store.get_candidate(conn, cand_id)
+
+    @app.delete("/api/candidates/{cand_id}", status_code=204)
+    def api_candidate_delete(cand_id: int, conn=Depends(get_conn)):
+        guard(store.delete_candidate, conn, cand_id)
+
+    @app.post("/lines/{line_id}/candidates")
+    def candidate_create_form(
+        line_id: int,
+        mpn: str = Form(""),
+        manufacturer: str = Form(""),
+        description: str = Form(""),
+        notes: str = Form(""),
+        conn=Depends(get_conn),
+    ):
+        line = guard(store.get_line, conn, line_id)
+        guard(store.create_candidate, conn, line_id,
+              dict(mpn=mpn, manufacturer=manufacturer, description=description, notes=notes))
+        return RedirectResponse(f"/projects/{line['project_id']}?open={line_id}#line-{line_id}",
+                                status_code=303)
 
     @app.post("/api/projects/{project_id}/variants", status_code=201)
     def api_variant_create(project_id: int, body: VariantIn, conn=Depends(get_conn)):

@@ -82,6 +82,27 @@ MIGRATIONS: list[str] = [
         value  TEXT NOT NULL
     );
     """,
+    # 3: ranked alternatives per line. The MPN a line was imported with becomes
+    # its first candidate; lines.mpn and lines.manufacturer are no longer used.
+    """
+    CREATE TABLE candidates (
+        id            INTEGER PRIMARY KEY,
+        line_id       INTEGER NOT NULL REFERENCES lines(id) ON DELETE CASCADE,
+        rank          INTEGER NOT NULL,
+        mpn           TEXT NOT NULL DEFAULT '',
+        manufacturer  TEXT NOT NULL DEFAULT '',
+        description   TEXT NOT NULL DEFAULT '',
+        supplier_hint TEXT NOT NULL DEFAULT '',
+        url           TEXT NOT NULL DEFAULT '',
+        notes         TEXT NOT NULL DEFAULT '',
+        source        TEXT NOT NULL DEFAULT 'manual',
+        rejected      INTEGER NOT NULL DEFAULT 0,
+        created_at    TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+    );
+    CREATE INDEX candidates_line ON candidates(line_id, rank);
+    INSERT INTO candidates (line_id, rank, mpn, manufacturer, supplier_hint, source)
+        SELECT id, 1, mpn, manufacturer, supplier_hint, 'bom' FROM lines WHERE mpn != '';
+    """,
 ]
 
 

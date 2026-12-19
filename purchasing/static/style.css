@@ -65,3 +65,20 @@ td.nowrap { white-space: nowrap; }
 p.error { color: var(--err); }
 form.logout { margin: 0; }
 button.link { background: none; border: none; color: var(--muted); padding: 0; font-size: 12px; }
+td.parts { min-width: 16rem; }
+button.toggle { background: none; border: 1px solid transparent; color: var(--fg); padding: 3px 4px; text-align: left; width: 100%; display: flex; gap: .4rem; align-items: baseline; font-size: 13px; }
+button.toggle:hover { border-color: var(--line); }
+button.toggle .caret { display: inline-block; transition: transform .1s; color: var(--muted); }
+button.toggle[aria-expanded=true] .caret { transform: rotate(90deg); }
+tr.cands > td { background: color-mix(in srgb, var(--accent) 4%, transparent); padding: 6px 10px 12px 28px; }
+table.inner { width: auto; min-width: 60rem; }
+table.inner tr.rejected td { color: var(--muted); }
+table.inner tr.rejected input { text-decoration: line-through; color: var(--muted); }
+td.actions { white-space: nowrap; }
+td.actions button { margin-right: 2px; }
+button.plain { background: transparent; color: var(--fg); border-color: var(--line); }
+button:disabled { opacity: .35; cursor: default; }
+.tag.src-claude { border-color: #b7791f; color: #b7791f; }
+form.add-cand { margin-top: 6px; }
+table.grid form.add-cand input { border: 1px solid var(--line); background: var(--input); min-width: 9rem; }
+table.grid form.add-cand label.grow input { min-width: 20rem; }

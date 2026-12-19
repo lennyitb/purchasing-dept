@@ -45,23 +45,30 @@
 <div class="scroll">
 <table class="grid lines">
   <thead><tr>
-    <th>Function</th><th>Spec</th><th class="num">Qty</th><th>MPN</th><th>Maker</th><th>Where</th><th>Notes</th><th>Status</th>
-    <th title="Pinned: only this exact MPN will do">Pin</th>
+    <th>Function</th><th>Spec</th><th class="num">Qty</th><th>Parts that fit (best first)</th><th>Where</th><th>Notes</th><th>Status</th>
+    <th title="Pinned: only the top-ranked part will do">Pin</th>
     <th title="Footprint free: package and mount type may change too">FP free</th>
     {% for v in p.variants %}<th class="variant-col" title="Used by {{ v.name }}">{{ v.name }}</th>{% endfor %}
     <th></th>
   </tr></thead>
   <tbody>
   {% for cat, lines in groups %}
-    <tr class="group"><th colspan="{{ 11 + p.variants|length }}">{{ cat or 'Uncategorized' }}</th></tr>
+    <tr class="group"><th colspan="{{ 10 + p.variants|length }}">{{ cat or 'Uncategorized' }}</th></tr>
   {% for l in lines %}
     {% set api = '/api/lines/' ~ l.id %}
-    <tr class="status-{{ l.status }}">
+    {% set live = l.candidates|rejectattr('rejected')|list %}
+    <tr class="status-{{ l.status }}" id="line-{{ l.id }}">
       <td><input class="wide" value="{{ l.function }}" data-api="{{ api }}" data-field="function" aria-label="Function"></td>
       <td><input class="wide" value="{{ l.spec }}" data-api="{{ api }}" data-field="spec" aria-label="Spec" placeholder="what it must do"></td>
       <td class="num"><input type="number" min="0" step="any" class="qty" value="{{ '%g' % l.qty }}" data-api="{{ api }}" data-field="qty" aria-label="Qty per build"></td>
-      <td><input value="{{ l.mpn }}" data-api="{{ api }}" data-field="mpn" aria-label="MPN"></td>
-      <td><input value="{{ l.manufacturer }}" data-api="{{ api }}" data-field="manufacturer" aria-label="Manufacturer"></td>
+      <td class="parts">
+        <button type="button" class="toggle" data-toggle="cands-{{ l.id }}" aria-expanded="false" aria-controls="cands-{{ l.id }}">
+          <span class="caret">▸</span>
+          {% if live %}<b>{{ live[0].mpn or live[0].description or live[0].manufacturer }}</b>{% if live[0].mpn and live[0].manufacturer %} <span class="muted">{{ live[0].manufacturer }}</span>{% endif %}
+          {% if live|length > 1 %}<span class="tag">+{{ live|length - 1 }} alt</span>{% endif %}
+          {% else %}<span class="muted">none yet</span>{% endif %}
+        </button>
+      </td>
       <td><input class="short" value="{{ l.supplier_hint }}" data-api="{{ api }}" data-field="supplier_hint" aria-label="Supplier hint"></td>
       <td><input class="wide" value="{{ l.notes }}" data-api="{{ api }}" data-field="notes" aria-label="Notes"></td>
       <td><select data-api="{{ api }}" data-field="status" aria-label="Status">
@@ -74,9 +81,44 @@
       {% endfor %}
       <td><button class="danger small" data-delete="{{ api }}" data-confirm="Delete line {{ l.function }}?" aria-label="Delete line">✕</button></td>
     </tr>
+    <tr class="cands" id="cands-{{ l.id }}" hidden>
+      <td colspan="{{ 10 + p.variants|length }}">
+        <table class="grid inner">
+          <thead><tr><th class="num">#</th><th>MPN</th><th>Maker</th><th>What it is</th><th>Notes</th><th>From</th><th></th></tr></thead>
+          <tbody>
+          {% for c in l.candidates %}{% set capi = '/api/candidates/' ~ c.id %}
+          <tr class="{{ 'rejected' if c.rejected }}">
+            <td class="num">{{ '' if c.rejected else loop.index }}</td>
+            <td><input value="{{ c.mpn }}" data-api="{{ capi }}" data-field="mpn" aria-label="MPN"></td>
+            <td><input value="{{ c.manufacturer }}" data-api="{{ capi }}" data-field="manufacturer" aria-label="Maker"></td>
+            <td><input class="wide" value="{{ c.description }}" data-api="{{ capi }}" data-field="description" aria-label="What it is"></td>
+            <td><input class="wide" value="{{ c.notes }}" data-api="{{ capi }}" data-field="notes" aria-label="Notes"></td>
+            <td><span class="tag src-{{ c.source }}" title="{{ {'bom':'From your BOM','claude':'Suggested by Claude, not yet checked','manual':'Added by you','search':'Found by supplier search'}.get(c.source, c.source) }}">{{ {'bom':'your BOM','claude':'Claude','manual':'you','search':'search'}.get(c.source, c.source) }}</span></td>
+            <td class="actions">
+              {% if not c.rejected %}
+              <button type="button" class="small" data-move="{{ capi }}/move" data-delta="-1" aria-label="Rank higher" {% if loop.first %}disabled{% endif %}>↑</button>
+              <button type="button" class="small" data-move="{{ capi }}/move" data-delta="1" aria-label="Rank lower" {% if loop.index == live|length %}disabled{% endif %}>↓</button>
+              <button type="button" class="small plain" data-patch="{{ capi }}" data-body='{"rejected": true}' title="Doesn't fit: keep it listed so it isn't suggested again">Reject</button>
+              {% else %}
+              <button type="button" class="small plain" data-patch="{{ capi }}" data-body='{"rejected": false}'>Restore</button>
+              {% endif %}
+              <button type="button" class="danger small" data-delete="{{ capi }}" aria-label="Delete candidate">✕</button>
+            </td>
+          </tr>
+          {% endfor %}
+          </tbody>
+        </table>
+        <form method="post" action="/lines/{{ l.id }}/candidates" class="inline-form add-cand">
+          <label>MPN <input name="mpn"></label>
+          <label>Maker <input name="manufacturer"></label>
+          <label class="grow">What it is <input name="description"></label>
+          <button>Add alternative</button>
+        </form>
+      </td>
+    </tr>
   {% endfor %}
   {% else %}
-    <tr><td colspan="{{ 11 + p.variants|length }}" class="muted">No lines yet.</td></tr>
+    <tr><td colspan="{{ 10 + p.variants|length }}" class="muted">No lines yet.</td></tr>
   {% endfor %}
   </tbody>
 </table>
@@ -89,7 +131,7 @@
   <datalist id="categories">{% for c in categories %}<option value="{{ c }}">{% endfor %}</datalist>
   <label>Spec <input name="spec" placeholder="100 nF, ≥16 V, 0805"></label>
   <label>Qty <input name="qty" type="number" min="0" step="any" value="1" class="qty"></label>
-  <label>MPN <input name="mpn"></label>
+  <label>First part: MPN <input name="mpn"></label>
   <label>Maker <input name="manufacturer"></label>
   <button>Add line</button>
 </form>

@@ -99,3 +99,21 @@ def test_first_run_setup(tmp_path, monkeypatch):
     assert app3.state.setup_token
     c3 = TestClient(app3, cookies=c.cookies)
     assert c3.get("/", follow_redirects=False).headers["location"] == "/setup"
+
+
+def test_candidate_api_and_page(client, alarm_clock):
+    pid = client.post("/api/import", json=alarm_clock).json()["id"]
+    line = client.get(f"/api/projects/{pid}").json()["lines"][1]
+    r = client.post(f"/api/lines/{line['id']}/candidates", json={"mpn": "V-15-1A5", "manufacturer": "Omron"})
+    assert r.status_code == 201
+    cid = r.json()["id"]
+    assert client.post(f"/api/lines/{line['id']}/candidates", json={"mpn": "V-15-1A5"}).status_code == 400
+    assert client.post(f"/api/candidates/{cid}/move", json={"delta": -1}).status_code == 200
+    assert client.get(f"/api/lines/{line['id']}/candidates").json()[0]["mpn"] == "V-15-1A5"
+    assert client.patch(f"/api/candidates/{cid}", json={"rejected": True}).json()["rejected"] == 1
+    page = client.get(f"/projects/{pid}").text
+    assert "V-15-1A5" in page and "Parts that fit" in page
+    r = client.post(f"/lines/{line['id']}/candidates", data={"description": "generic V3 switch"},
+                    follow_redirects=False)
+    assert r.status_code == 303
+    assert client.delete(f"/api/candidates/{cid}").status_code == 204

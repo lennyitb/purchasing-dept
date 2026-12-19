@@ -1,0 +1,390 @@
+{
+  "project": "Alarm clock",
+  "note": "First pass by Claude from memory, 2026-12-19. Not checked against supplier listings yet: verify MPNs, stock and fit.",
+  "lines": {
+    "Microcontroller with WiFi": [
+      {
+        "mpn": "SC1634",
+        "manufacturer": "Raspberry Pi",
+        "description": "Pico 2 WH: Pico 2 W with headers fitted",
+        "notes": "Drops straight into the breadboard.",
+        "source": "claude"
+      },
+      {
+        "manufacturer": "Pimoroni",
+        "description": "Pico Plus 2 W: RP2350B, 16 MB flash, 8 MB PSRAM, WiFi",
+        "notes": "Costs more; only if you want the extra memory.",
+        "source": "claude"
+      },
+      {
+        "mpn": "SC0918",
+        "manufacturer": "Raspberry Pi",
+        "description": "Pico W (RP2040 + CYW43439)",
+        "notes": "Older RP2040, not RP2350. Fine for a clock if the firmware doesn't need RP2350 features.",
+        "source": "claude"
+      }
+    ],
+    "STOP and SNOOZE switches": [
+      {
+        "mpn": "V-15-1A5",
+        "manufacturer": "Omron",
+        "description": "V-15 basic switch, pin plunger",
+        "notes": "Same body and mounting; check that the actuator suits the lever.",
+        "source": "claude"
+      },
+      {
+        "mpn": "V7-1C17D8",
+        "manufacturer": "Honeywell",
+        "description": "V7 basic switch, pin plunger",
+        "notes": "Same standard V3-size body and hole pitch as the V-15.",
+        "source": "claude"
+      },
+      {
+        "description": "Generic V3-size 15 A snap-action microswitch, 10 pack (AliExpress)",
+        "notes": "Same 22.2 mm pitch; cheapest by far for 3.",
+        "source": "claude"
+      }
+    ],
+    "Ringing SLIC for the bell": [
+      {
+        "mpn": "AG1170",
+        "manufacturer": "Silvertel",
+        "description": "Ringing SLIC, sibling of the AG1171",
+        "notes": "Check its supply range and ringing power against the bell before swapping.",
+        "source": "claude"
+      }
+    ],
+    "Alarm-set encoder": [
+      {
+        "mpn": "PEC11R-4215F-S0024",
+        "manufacturer": "Bourns",
+        "description": "Same encoder, 15 mm D shaft",
+        "notes": "Shorter shaft: check the knob still clears the panel.",
+        "source": "claude"
+      },
+      {
+        "mpn": "PEC11R-4225F-S0024",
+        "manufacturer": "Bourns",
+        "description": "Same encoder, 25 mm D shaft",
+        "source": "claude"
+      },
+      {
+        "manufacturer": "Alps",
+        "description": "EC11 series encoder with push switch, D shaft",
+        "notes": "Same 11 mm body; pick a 24-detent, 20 mm shaft part number.",
+        "source": "claude"
+      },
+      {
+        "description": "Generic EC11 encoder with switch, 20 mm D shaft, 5 to 10 pack (AliExpress)",
+        "notes": "Detent feel varies; cheapest option.",
+        "source": "claude"
+      }
+    ],
+    "3.3 V to 5 V level shift for the VFD bus": [
+      {
+        "mpn": "CD74HCT245E",
+        "manufacturer": "Texas Instruments",
+        "description": "74HCT245, DIP-20",
+        "notes": "Same function and pinout.",
+        "source": "claude"
+      },
+      {
+        "mpn": "SN74AHCT245N",
+        "manufacturer": "Texas Instruments",
+        "description": "74AHCT245, DIP-20",
+        "notes": "TTL-level inputs at 5 V, faster; same pinout.",
+        "source": "claude"
+      },
+      {
+        "mpn": "74HCT245N",
+        "manufacturer": "Nexperia",
+        "description": "74HCT245, DIP-20",
+        "notes": "Same function and pinout; check stock.",
+        "source": "claude"
+      }
+    ],
+    "USB-C power input": [
+      {
+        "mpn": "BOB-15100",
+        "manufacturer": "SparkFun",
+        "description": "USB-C breakout board",
+        "notes": "Check it has the 5.1 k CC pull-downs for sink use.",
+        "source": "claude"
+      },
+      {
+        "description": "Generic USB-C power breakout with 5.1 k CC resistors, 10 pack (AliExpress)",
+        "notes": "Pennies each; fine for 5 V at 3 A.",
+        "source": "claude"
+      }
+    ],
+    "Alarm indicator LED": [
+      {
+        "description": "Any 5 mm red diffused LED (assortment)",
+        "source": "claude"
+      }
+    ],
+    "5 V USB-C wall supply": [
+      {
+        "manufacturer": "Raspberry Pi",
+        "description": "Official 15 W USB-C supply, 5.1 V 3 A",
+        "source": "claude"
+      },
+      {
+        "description": "Any USB-C PD charger that offers 5 V 3 A",
+        "notes": "Most 20 W and up phone chargers do.",
+        "source": "claude"
+      }
+    ],
+    "Display (big OLED)": [
+      {
+        "description": "3.12 in 256x64 OLED module, SSD1322, SPI (AliExpress)",
+        "notes": "Closest to the VFD's wide look; 16 grey levels.",
+        "source": "claude"
+      },
+      {
+        "description": "2.42 in 128x64 OLED module, SSD1309, SPI/I2C (AliExpress)",
+        "notes": "Same resolution as the GU128X64; cheapest.",
+        "source": "claude"
+      },
+      {
+        "mpn": "NHD-2.7-12864WDW3",
+        "manufacturer": "Newhaven Display",
+        "description": "2.7 in 128x64 white OLED, SSD1325",
+        "notes": "Distributor part with a datasheet; costs more.",
+        "source": "claude"
+      }
+    ],
+    "WWVB time receiver (optional)": [
+      {
+        "mpn": "ES100-MOD",
+        "manufacturer": "Everset",
+        "description": "ES100 WWVB receiver module (BPSK, better reception)",
+        "supplier_hint": "Universal-Solder",
+        "source": "claude"
+      },
+      {
+        "manufacturer": "CANADUINO",
+        "description": "60 kHz WWVB receiver module",
+        "supplier_hint": "Universal-Solder",
+        "source": "claude"
+      }
+    ],
+    "AG1171 supply cap (C2)": [
+      {
+        "mpn": "EEU-FR1C471",
+        "manufacturer": "Panasonic",
+        "description": "470 uF 16 V, FR series, low ESR",
+        "notes": "Your first choice; was backordered.",
+        "source": "claude"
+      },
+      {
+        "mpn": "UVR1C471MPD",
+        "manufacturer": "Nichicon",
+        "description": "470 uF 16 V, VR series, THT",
+        "source": "claude"
+      },
+      {
+        "mpn": "UVZ1C471MPD",
+        "manufacturer": "Nichicon",
+        "description": "470 uF 16 V, VZ series, THT",
+        "source": "claude"
+      },
+      {
+        "description": "Electrolytic capacitor assortment incl. 470 uF 16 V (AliExpress)",
+        "source": "claude"
+      }
+    ],
+    "5 V bulk at the VFD (turn-on surge)": [
+      {
+        "mpn": "ECA-1CM102",
+        "manufacturer": "Panasonic",
+        "description": "1000 uF 16 V, M series, THT",
+        "source": "claude"
+      },
+      {
+        "mpn": "UVR1C102MPD",
+        "manufacturer": "Nichicon",
+        "description": "1000 uF 16 V, VR series, THT",
+        "source": "claude"
+      },
+      {
+        "mpn": "UVZ1C102MPD",
+        "manufacturer": "Nichicon",
+        "description": "1000 uF 16 V, VZ series, THT",
+        "source": "claude"
+      }
+    ],
+    "Decoupling, AG1171 C1 and C3": [
+      {
+        "mpn": "FG18X7R1H104KNT06",
+        "manufacturer": "TDK",
+        "description": "100 nF 50 V X7R, radial",
+        "source": "claude"
+      },
+      {
+        "description": "Radial MLCC assortment incl. 100 nF (AliExpress)",
+        "source": "claude"
+      }
+    ],
+    "AG1171 C4": [
+      {
+        "mpn": "FG18X7R1H103KNT06",
+        "manufacturer": "TDK",
+        "description": "10 nF 50 V X7R, radial",
+        "source": "claude"
+      }
+    ],
+    "Tip/Ring protection (AG1171 D1)": [
+      {
+        "mpn": "P6KE82CA",
+        "manufacturer": "Littelfuse",
+        "description": "Bidirectional version of the P6KE82A",
+        "notes": "Ringing is AC, so check the AG1171 datasheet: a bidirectional part may be the right one here.",
+        "source": "claude"
+      },
+      {
+        "mpn": "P6KE82A-E3/54",
+        "manufacturer": "Vishay",
+        "description": "Same part from Vishay",
+        "source": "claude"
+      },
+      {
+        "mpn": "1.5KE82A",
+        "manufacturer": "Littelfuse",
+        "description": "82 V class TVS, 1500 W",
+        "notes": "Bigger body; more margin than needed.",
+        "source": "claude"
+      }
+    ],
+    "AG1171 D2 to D5": [
+      {
+        "mpn": "1N4007",
+        "description": "1 A 1000 V rectifier",
+        "notes": "Drop-in, higher voltage.",
+        "source": "claude"
+      },
+      {
+        "mpn": "MB4S",
+        "description": "Bridge rectifier, 0.5 A 400 V, SMD",
+        "notes": "One part instead of four; SMD, so only if the board takes it.",
+        "source": "claude"
+      }
+    ],
+    "AG1171 D6: keeps PD from being driven high": [
+      {
+        "mpn": "1N914",
+        "description": "Small-signal diode, same as 1N4148",
+        "source": "claude"
+      }
+    ],
+    "5 V rail into Pico VSYS (USB can stay plugged in)": [
+      {
+        "mpn": "1N5817",
+        "description": "Schottky 1 A 20 V",
+        "notes": "The original pick; lower drop.",
+        "source": "claude"
+      },
+      {
+        "mpn": "SB140",
+        "description": "Schottky 1 A 40 V, THT",
+        "source": "claude"
+      },
+      {
+        "mpn": "SS14",
+        "description": "Schottky 1 A 40 V, SMA (SMD)",
+        "notes": "Only if the board takes SMD.",
+        "source": "claude"
+      }
+    ],
+    "LED resistor": [
+      {
+        "description": "Any 220 to 330 ohm 1/4 W resistor (assortment)",
+        "source": "claude"
+      }
+    ],
+    "Heat-set inserts": [
+      {
+        "mpn": "4255",
+        "manufacturer": "Adafruit",
+        "description": "M3 x 4 mm heat-set inserts, 50 pack",
+        "notes": "The size the model was drawn for; was backordered.",
+        "source": "claude"
+      },
+      {
+        "manufacturer": "Ruthex",
+        "description": "M3 x 5.7 heat-set inserts, 100 pack",
+        "notes": "Longer: check the 4.0 mm holes are deep enough.",
+        "source": "claude"
+      },
+      {
+        "description": "M3 x 4 x 5 brass knurled heat-set inserts, 100 pack (AliExpress)",
+        "notes": "Cheapest by far; quality varies.",
+        "source": "claude"
+      }
+    ],
+    "Hinge pins, cut 42.6 and 86.2 mm": [
+      {
+        "description": "3 mm 304 stainless round rod, 200 mm or longer, 2 to 5 pack (AliExpress)",
+        "notes": "3.0 mm fits the 3.2 mm saddles with a bit more play than 1/8 in.",
+        "source": "claude"
+      },
+      {
+        "description": "1/8 in drill rod, 12 in (Amazon or hardware store)",
+        "source": "claude"
+      }
+    ],
+    "Lever return springs": [
+      {
+        "description": "Compression spring assortment with 0.3 in (7.5 mm) OD springs (AliExpress or Amazon)",
+        "notes": "Pick by fit; rate around 5 lbf/in.",
+        "source": "claude"
+      }
+    ],
+    "V-15 switches to deck ribs": [
+      {
+        "description": "M3 stainless pan head screw assortment, M3 x 6 to M3 x 20 (AliExpress)",
+        "notes": "One box covers every M3 line in this BOM.",
+        "source": "claude"
+      }
+    ],
+    "Base to shell corner bosses": [
+      {
+        "description": "M3 stainless pan head screw assortment, M3 x 6 to M3 x 20 (AliExpress)",
+        "notes": "One box covers every M3 line in this BOM.",
+        "source": "claude"
+      }
+    ],
+    "Deck to wall pads": [
+      {
+        "description": "M3 stainless pan head screw assortment, M3 x 6 to M3 x 20 (AliExpress)",
+        "notes": "One box covers every M3 line in this BOM.",
+        "source": "claude"
+      }
+    ],
+    "VFD to front bosses": [
+      {
+        "description": "M3 stainless pan head screw assortment, M3 x 6 to M3 x 20 (AliExpress)",
+        "notes": "One box covers every M3 line in this BOM.",
+        "source": "claude"
+      }
+    ],
+    "Lever pad, tunes the switch gap": [
+      {
+        "description": "M3 x 8 flat point set screws, 304 stainless, 50 pack (AliExpress)",
+        "source": "claude"
+      }
+    ],
+    "Deck up into the cover posts": [
+      {
+        "description": "M2.5 x 8 pan head self-tapping screws for plastic (assortment)",
+        "source": "claude"
+      }
+    ],
+    "Base feet": [
+      {
+        "description": "12 to 13 mm self-adhesive rubber bumpers, sheet (any)",
+        "source": "claude"
+      }
+    ]
+  }
+}

@@ -89,14 +89,54 @@ def import_bom(conn, data: dict, replace: bool = False) -> int:
     return project_id
 
 
+def add_alternatives(conn, data: dict) -> dict:
+    """Append candidates to an existing project's lines, matched by function.
+
+    Format: {"project": "Alarm clock", "lines": {"<line function>": [candidate, ...]}}.
+    Candidates whose MPN the line already has are skipped, so re-running is safe.
+    """
+    project = store.find_project(conn, data.get("project", ""))
+    if not project:
+        raise ImportError_(f"no project named {data.get('project')!r}")
+    lines = {l["function"]: l for l in store.project_detail(conn, project["id"])["lines"]}
+    added, skipped, missing = 0, 0, []
+    for function, cands in (data.get("lines") or {}).items():
+        line = lines.get(function)
+        if not line:
+            missing.append(function)
+            continue
+        have = {(c["mpn"].upper(), c["description"].upper()) for c in line["candidates"]}
+        for c in cands:
+            key = (c.get("mpn", "").upper(), c.get("description", "").upper())
+            if key in have:
+                skipped += 1
+                continue
+            try:
+                store.create_candidate(conn, line["id"], c)
+                have.add(key)
+                added += 1
+            except ValueError:
+                skipped += 1
+    return {"added": added, "skipped": skipped, "missing_lines": missing}
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("files", nargs="+", type=Path)
     ap.add_argument("--db", default=None, help="database path (default $PD_DB_PATH)")
     ap.add_argument("--replace", action="store_true", help="replace a project with the same name")
+    ap.add_argument("--alternatives", action="store_true",
+                    help="files add alternatives to an existing project's lines")
     args = ap.parse_args(argv)
     conn = db.connect(args.db)
     for f in args.files:
+        if args.alternatives:
+            try:
+                print(f"{f}: {add_alternatives(conn, json.loads(f.read_text()))}")
+            except ImportError_ as e:
+                print(f"{f}: {e}", file=sys.stderr)
+                return 1
+            continue
         try:
             pid = import_bom(conn, json.loads(f.read_text()), replace=args.replace)
         except ImportError_ as e:

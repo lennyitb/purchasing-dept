@@ -10,8 +10,6 @@ LINE_FIELDS = (
     "function",
     "spec",
     "qty",
-    "mpn",
-    "manufacturer",
     "supplier_hint",
     "notes",
     "status",
@@ -22,6 +20,9 @@ LINE_FIELDS = (
 PROJECT_FIELDS = ("name", "notes", "source_url")
 VARIANT_FIELDS = ("name", "notes", "build_qty", "building", "position")
 INVENTORY_FIELDS = ("description", "mpn", "qty", "location", "notes")
+CANDIDATE_FIELDS = (
+    "mpn", "manufacturer", "description", "supplier_hint", "url", "notes", "source", "rejected",
+)
 STATUSES = ("order", "have", "skip")
 
 
@@ -41,7 +42,7 @@ def _update(conn, table: str, allowed: Iterable[str], row_id: int, data: dict) -
         return
     if "status" in fields and fields["status"] not in STATUSES:
         raise ValueError(f"status must be one of {STATUSES}")
-    for flag in ("pinned", "footprint_free", "building"):
+    for flag in ("pinned", "footprint_free", "building", "rejected"):
         if flag in fields:
             fields[flag] = 1 if fields[flag] else 0
     sets = ", ".join(f"{k} = ?" for k in fields)
@@ -139,7 +140,18 @@ def project_detail(conn, project_id: int) -> dict:
         v["lines"] = [
             {"line_id": lid, "qty": q} for lid, q in sorted(by_variant[v["id"]].items())
         ]
+    cands: dict[int, list[dict]] = {l["id"]: [] for l in lines}
+    for c in conn.execute(
+        """SELECT c.* FROM candidates c JOIN lines l ON l.id = c.line_id
+            WHERE l.project_id = ? ORDER BY c.rejected, c.rank, c.id""",
+        (project_id,),
+    ):
+        cands[c["line_id"]].append(dict(c))
     for line in lines:
+        line["candidates"] = cands[line["id"]]
+        top = next((c for c in line["candidates"] if not c["rejected"]), None)
+        line["mpn"] = top["mpn"] if top else ""
+        line["manufacturer"] = top["manufacturer"] if top else ""
         line["variant_ids"] = [
             v["id"] for v in variants if line["id"] in by_variant[v["id"]]
         ]
@@ -152,8 +164,14 @@ def project_detail(conn, project_id: int) -> dict:
 
 
 def create_line(conn, project_id: int, data: dict, variant_ids: Iterable[int] | None = None) -> int:
+    """Add a line. `mpn`/`manufacturer` become its first candidate, and
+    `candidates` (a list of candidate dicts) are added after it, in order."""
     get_project(conn, project_id)
     fields = {k: v for k, v in data.items() if k in LINE_FIELDS}
+    cands = list(data.get("candidates") or [])
+    if data.get("mpn") or data.get("manufacturer"):
+        cands.insert(0, {"mpn": data.get("mpn", ""), "manufacturer": data.get("manufacturer", ""),
+                         "supplier_hint": data.get("supplier_hint", ""), "source": "bom"})
     if not str(fields.get("function", "")).strip():
         raise ValueError("a line needs a function (what the part is for)")
     if fields.get("status", "order") not in STATUSES:
@@ -179,6 +197,8 @@ def create_line(conn, project_id: int, data: dict, variant_ids: Iterable[int] | 
                 "INSERT OR IGNORE INTO variant_lines (variant_id, line_id) VALUES (?, ?)",
                 (vid, line_id),
             )
+    for c in cands:
+        create_candidate(conn, line_id, c)
     return line_id
 
 
@@ -286,6 +306,91 @@ def remove_variant_line(conn, variant_id: int, line_id: int) -> None:
         )
 
 
+# ---------------------------------------------------------------- candidates
+
+
+def list_candidates(conn, line_id: int) -> list[dict]:
+    get_line(conn, line_id)
+    return [
+        dict(r)
+        for r in conn.execute(
+            "SELECT * FROM candidates WHERE line_id = ? ORDER BY rejected, rank, id", (line_id,)
+        )
+    ]
+
+
+def get_candidate(conn, cand_id: int) -> dict:
+    return _row(
+        conn.execute("SELECT * FROM candidates WHERE id = ?", (cand_id,)).fetchone(),
+        f"candidate {cand_id}",
+    )
+
+
+def create_candidate(conn, line_id: int, data: dict, rank: int | None = None) -> int:
+    """Add an alternative to a line: at the end, or at `rank` (1 = best)."""
+    get_line(conn, line_id)
+    fields = {k: v for k, v in data.items() if k in CANDIDATE_FIELDS}
+    if not any(str(fields.get(k, "")).strip() for k in ("mpn", "description", "manufacturer")):
+        raise ValueError("a candidate needs an MPN, a maker or a description")
+    if "rejected" in fields:
+        fields["rejected"] = 1 if fields["rejected"] else 0
+    mpn = str(fields.get("mpn", "")).strip()
+    if mpn and conn.execute(
+        "SELECT 1 FROM candidates WHERE line_id = ? AND mpn = ? COLLATE NOCASE", (line_id, mpn)
+    ).fetchone():
+        raise ValueError(f"{mpn} is already a candidate for this line")
+    with conn:
+        if rank is None:
+            rank = conn.execute(
+                "SELECT COALESCE(MAX(rank), 0) + 1 FROM candidates WHERE line_id = ?", (line_id,)
+            ).fetchone()[0]
+        else:
+            conn.execute(
+                "UPDATE candidates SET rank = rank + 1 WHERE line_id = ? AND rank >= ?",
+                (line_id, rank),
+            )
+        cols = ", ".join(["line_id", "rank", *fields])
+        marks = ", ".join("?" * (len(fields) + 2))
+        cur = conn.execute(
+            f"INSERT INTO candidates ({cols}) VALUES ({marks})", (line_id, rank, *fields.values())
+        )
+    return cur.lastrowid
+
+
+def update_candidate(conn, cand_id: int, data: dict) -> None:
+    _update(conn, "candidates", CANDIDATE_FIELDS, cand_id, data)
+
+
+def delete_candidate(conn, cand_id: int) -> None:
+    with conn:
+        cur = conn.execute("DELETE FROM candidates WHERE id = ?", (cand_id,))
+    if cur.rowcount == 0:
+        raise NotFound(f"candidate {cand_id}")
+
+
+def reorder_candidates(conn, line_id: int, ids: list[int]) -> None:
+    """Set the ranking: `ids` best first. Candidates left out keep their order after them."""
+    current = [c["id"] for c in list_candidates(conn, line_id)]
+    unknown = set(ids) - set(current)
+    if unknown:
+        raise ValueError(f"not candidates of line {line_id}: {sorted(unknown)}")
+    order = list(dict.fromkeys(ids)) + [i for i in current if i not in ids]
+    with conn:
+        for rank, cid in enumerate(order, start=1):
+            conn.execute("UPDATE candidates SET rank = ? WHERE id = ?", (rank, cid))
+
+
+def move_candidate(conn, cand_id: int, delta: int) -> None:
+    c = get_candidate(conn, cand_id)
+    ids = [x["id"] for x in list_candidates(conn, c["line_id"]) if not x["rejected"]]
+    if cand_id not in ids:
+        return
+    i = ids.index(cand_id)
+    j = max(0, min(len(ids) - 1, i + delta))
+    ids.insert(j, ids.pop(i))
+    reorder_candidates(conn, c["line_id"], ids)
+
+
 # ---------------------------------------------------------------- inventory
 
 
@@ -329,9 +434,15 @@ def demand(conn) -> dict:
     Lines marked Have it or Skip are left out. Each remaining line's quantity is
     its per-build qty (or the variant's override) times the variant's build qty,
     summed over every building variant that uses it. Inventory with a matching
-    MPN is subtracted. Lines are not yet merged across projects by spec: that
+    MPN (of any candidate that isn't rejected) is subtracted. Lines are not yet merged across projects by spec: that
     comes with specs and candidates (step 3).
     """
+    cand_rows = conn.execute(
+        "SELECT * FROM candidates WHERE NOT rejected ORDER BY line_id, rank, id"
+    ).fetchall()
+    cands: dict[int, list[dict]] = {}
+    for c in cand_rows:
+        cands.setdefault(c["line_id"], []).append(dict(c))
     rows = conn.execute(
         """
         SELECT l.*, p.name AS project_name, v.name AS variant_name,
@@ -353,6 +464,8 @@ def demand(conn) -> dict:
     for r in rows:
         entry = merged.get(r["id"])
         if entry is None:
+            line_cands = cands.get(r["id"], [])
+            top = line_cands[0] if line_cands else {}
             entry = {
                 "line_id": r["id"],
                 "project_id": r["project_id"],
@@ -360,8 +473,10 @@ def demand(conn) -> dict:
                 "category": r["category"],
                 "function": r["function"],
                 "spec": r["spec"],
-                "mpn": r["mpn"],
-                "manufacturer": r["manufacturer"],
+                "mpn": top.get("mpn", ""),
+                "manufacturer": top.get("manufacturer", ""),
+                "alternatives": len(line_cands) - 1 if line_cands else 0,
+                "candidate_mpns": [c["mpn"] for c in line_cands if c["mpn"]],
                 "supplier_hint": r["supplier_hint"],
                 "pinned": bool(r["pinned"]),
                 "variants": [],
@@ -373,11 +488,14 @@ def demand(conn) -> dict:
 
     items = list(merged.values())
     for item in items:
-        key = item["mpn"].strip().upper()
+        # Stock of any acceptable candidate counts.
         on_hand = 0.0
-        if key and stock.get(key, 0) > 0:
-            on_hand = min(stock[key], item["need"])
-            stock[key] -= on_hand
+        for mpn in item.pop("candidate_mpns"):
+            key = mpn.strip().upper()
+            if on_hand < item["need"] and stock.get(key, 0) > 0:
+                take = min(stock[key], item["need"] - on_hand)
+                stock[key] -= take
+                on_hand += take
         item["on_hand"] = on_hand
         item["to_buy"] = item["need"] - on_hand
 
