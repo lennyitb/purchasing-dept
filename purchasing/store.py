@@ -10,7 +10,6 @@ LINE_FIELDS = (
     "function",
     "spec",
     "qty",
-    "supplier_hint",
     "notes",
     "status",
     "pinned",
@@ -171,7 +170,7 @@ def create_line(conn, project_id: int, data: dict, variant_ids: Iterable[int] | 
     cands = list(data.get("candidates") or [])
     if data.get("mpn") or data.get("manufacturer"):
         cands.insert(0, {"mpn": data.get("mpn", ""), "manufacturer": data.get("manufacturer", ""),
-                         "supplier_hint": data.get("supplier_hint", ""), "source": "bom"})
+                         "source": "bom"})
     if not str(fields.get("function", "")).strip():
         raise ValueError("a line needs a function (what the part is for)")
     if fields.get("status", "order") not in STATUSES:
@@ -477,7 +476,6 @@ def demand(conn) -> dict:
                 "manufacturer": top.get("manufacturer", ""),
                 "alternatives": len(line_cands) - 1 if line_cands else 0,
                 "candidate_mpns": [c["mpn"] for c in line_cands if c["mpn"]],
-                "supplier_hint": r["supplier_hint"],
                 "pinned": bool(r["pinned"]),
                 "variants": [],
                 "need": 0.0,

@@ -159,22 +159,19 @@
         "mpn": "ES100-MOD",
         "manufacturer": "Everset",
         "description": "ES100 WWVB receiver module (BPSK, better reception)",
-        "supplier_hint": "Universal-Solder",
         "source": "claude"
       },
       {
         "manufacturer": "CANADUINO",
         "description": "60 kHz WWVB receiver module",
-        "supplier_hint": "Universal-Solder",
         "source": "claude"
       }
     ],
     "AG1171 supply cap (C2)": [
       {
-        "mpn": "EEU-FR1C471",
+        "mpn": "ECA-1CM471",
         "manufacturer": "Panasonic",
-        "description": "470 uF 16 V, FR series, low ESR",
-        "notes": "Your first choice; was backordered.",
+        "description": "470 uF 16 V, M series, THT",
         "source": "claude"
       },
       {
@@ -304,10 +301,10 @@
     ],
     "Heat-set inserts": [
       {
-        "mpn": "4255",
+        "mpn": "4256",
         "manufacturer": "Adafruit",
-        "description": "M3 x 4 mm heat-set inserts, 50 pack",
-        "notes": "The size the model was drawn for; was backordered.",
+        "description": "M3 x 3 mm heat-set inserts, 50 pack",
+        "notes": "Shorter: check grip in the 4.0 mm holes.",
         "source": "claude"
       },
       {

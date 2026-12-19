@@ -31,6 +31,8 @@ Built in four steps:
 - **Inventory**: parts on hand across all projects. Items with an MPN are
   subtracted from the shopping list.
 
+Lines never name a supplier, and a part is never ruled out for being out of stock somewhere: which supplier each part comes from is decided by the order proposal, from every ranked candidate.
+
 The SQLite database is the source of truth. Claude Docs BOMs are imported once.
 
 ## Run

@@ -155,3 +155,23 @@ def test_migration_moves_line_mpns_to_candidates(tmp_path):
     conn = db.connect(path)
     rows = conn.execute("SELECT line_id, rank, mpn, manufacturer, source FROM candidates").fetchall()
     assert [tuple(r) for r in rows] == [(1, 1, "ABC", "M", "bom")]
+
+
+def test_undo_stock_decisions_fix(tmp_path, alarm_clock, monkeypatch):
+    import sys
+    from purchasing import db
+    from purchasing.fixes import undo_stock_decisions as fix
+    path = str(tmp_path / "f.db")
+    conn = db.connect(path)
+    # The data as first deployed: Pico skipped, backordered parts ranked lower.
+    for l in alarm_clock["lines"]:
+        if l["key"] == "pico":
+            l["status"], l["notes"] = "skip", "Pico 2 W. Backordered to Feb 8."
+        if l["key"] == "inserts":
+            l["mpn"], l["candidates"] = "4256", [{"mpn": "4255"}]
+    importer.import_bom(conn, alarm_clock)
+    monkeypatch.setattr(sys, "argv", ["x", path])
+    fix.main(); fix.main()
+    lines = {l["function"]: l for l in store.project_detail(conn, 1)["lines"]}
+    assert lines["Microcontroller with WiFi"]["status"] == "order"
+    assert lines["Heat-set inserts"]["mpn"] == "4255"

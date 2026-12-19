@@ -13,9 +13,8 @@
       "qty": 1,
       "mpn": "SC1633",
       "manufacturer": "Raspberry Pi",
-      "supplier_hint": "Digi-Key",
-      "notes": "Pico 2 W. Backordered to Feb 8. Open question: SC1634 (WH, with headers) for the breadboard?",
-      "status": "skip"
+      "notes": "Pico 2 W. Open question: SC1634 (WH, with headers) for the breadboard?",
+      "status": "order"
     },
     {
       "key": "switch",
@@ -25,7 +24,6 @@
       "qty": 3,
       "mpn": "V-15-1C25",
       "manufacturer": "Omron",
-      "supplier_hint": "Digi-Key",
       "notes": "2 needed, 1 spare.",
       "status": "order"
     },
@@ -37,7 +35,6 @@
       "qty": 1,
       "mpn": "AG1171",
       "manufacturer": "Silvertel",
-      "supplier_hint": "Digi-Key",
       "notes": "14-SIP, 0.1 in pitch. About 0.33 A typ, 0.48 A max at 5 V while ringing.",
       "status": "order",
       "pinned": true
@@ -50,7 +47,6 @@
       "qty": 1,
       "mpn": "PEC11R-4220F-S0024",
       "manufacturer": "Bourns",
-      "supplier_hint": "Digi-Key",
       "notes": "M7 bushing fits the 7.4 mm hole.",
       "status": "order"
     },
@@ -62,7 +58,6 @@
       "qty": 2,
       "mpn": "SN74HCT245N",
       "manufacturer": "Texas Instruments",
-      "supplier_hint": "Digi-Key",
       "notes": "1 spare. One direction only: never read the VFD through it.",
       "status": "order",
       "pinned": true
@@ -75,7 +70,6 @@
       "qty": 1,
       "mpn": "4090",
       "manufacturer": "Adafruit",
-      "supplier_hint": "Digi-Key",
       "status": "order",
       "footprint_free": true
     },
@@ -109,7 +103,6 @@
       "qty": 1,
       "mpn": "GU128X64-800B",
       "manufacturer": "Noritake",
-      "supplier_hint": "eBay",
       "status": "have"
     },
     {
@@ -135,8 +128,7 @@
       "function": "WWVB time receiver (optional)",
       "spec": "60 kHz WWVB receiver module",
       "qty": 1,
-      "supplier_hint": "Universal-Solder",
-      "notes": "CANADUINO or ES100. Not on Digi-Key.",
+      "notes": "CANADUINO or ES100.",
       "status": "skip"
     },
     {
@@ -145,9 +137,9 @@
       "function": "AG1171 supply cap (C2)",
       "spec": "Aluminum electrolytic, 470 uF ±20%, 16 V or more, THT",
       "qty": 1,
-      "mpn": "ECA-1CM471",
+      "mpn": "EEU-FR1C471",
       "manufacturer": "Panasonic",
-      "notes": "Swapped in for the backordered EEU-FR1C471.",
+      "notes": "",
       "status": "order"
     },
     {
@@ -233,12 +225,11 @@
       "key": "inserts",
       "category": "Mechanical",
       "function": "Heat-set inserts",
-      "spec": "M3 heat-set insert, about 3 to 4 mm long, for 4.0 mm holes",
+      "spec": "M3 heat-set insert, about 4 mm long, for 4.0 mm holes",
       "qty": 12,
-      "mpn": "4256",
+      "mpn": "4255",
       "manufacturer": "Adafruit",
-      "supplier_hint": "Digi-Key",
-      "notes": "Sold as a 50 pack. 4256 is the 3 mm one; the 4 mm 4255 is backordered. Check fit in the 4.0 mm holes.",
+      "notes": "Sold as a 50 pack. 4255 (4 mm) matches the model.",
       "status": "order"
     },
     {
@@ -249,7 +240,6 @@
       "qty": 1,
       "mpn": "95609A310",
       "manufacturer": "McMaster-Carr",
-      "supplier_hint": "McMaster",
       "notes": "12 in dowel pin stock, $13.39. Fits the 3.2 mm saddles; ream with a 1/8 in drill if prints run tight.",
       "status": "order"
     },
@@ -261,7 +251,6 @@
       "qty": 2,
       "mpn": "9434K56",
       "manufacturer": "McMaster-Carr",
-      "supplier_hint": "McMaster",
       "notes": "Sold as a 5 pack, $6.45. About 1 N at rest, 3.7 N pressed. Over the 5 mm post.",
       "status": "order"
     },
@@ -273,7 +262,6 @@
       "qty": 4,
       "mpn": "29316",
       "manufacturer": "Keystone",
-      "supplier_hint": "Digi-Key",
       "notes": "10 bought. Sticks out about 2.7 mm past the rib; room for a nut.",
       "status": "order"
     },
@@ -285,7 +273,6 @@
       "qty": 4,
       "mpn": "RM3X10MM-2701",
       "manufacturer": "APM Hexseal",
-      "supplier_hint": "Digi-Key",
       "notes": "335-1148-ND, sold in 10s.",
       "status": "order"
     },
@@ -297,7 +284,6 @@
       "qty": 4,
       "mpn": "RM3X8MM-2701",
       "manufacturer": "APM Hexseal",
-      "supplier_hint": "Digi-Key",
       "notes": "335-1149-ND, sold in 10s.",
       "status": "order"
     },
@@ -309,7 +295,6 @@
       "qty": 4,
       "mpn": "RM3X6MM-2701",
       "manufacturer": "APM Hexseal",
-      "supplier_hint": "Digi-Key",
       "notes": "335-1156-ND, sold in 10s.",
       "status": "order"
     },
@@ -321,7 +306,6 @@
       "qty": 2,
       "mpn": "92605A102",
       "manufacturer": "McMaster-Carr",
-      "supplier_hint": "McMaster",
       "notes": "25 pack, $4.12. Flat tip so it doesn't chew the plunger.",
       "status": "order"
     },
@@ -333,7 +317,6 @@
       "qty": 2,
       "mpn": "RM2.5X8-2701",
       "manufacturer": "APM Hexseal",
-      "supplier_hint": "Digi-Key",
       "status": "order"
     },
     {

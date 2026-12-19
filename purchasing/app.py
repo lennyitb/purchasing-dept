@@ -73,7 +73,6 @@ class LineIn(BaseModel):
     spec: str = ""
     mpn: str = ""
     manufacturer: str = ""
-    supplier_hint: str = ""
     notes: str = ""
     status: Literal["order", "have", "skip"] = "order"
     pinned: bool = False
@@ -86,7 +85,6 @@ class LinePatch(BaseModel):
     qty: float | None = None
     category: str | None = None
     spec: str | None = None
-    supplier_hint: str | None = None
     notes: str | None = None
     status: Literal["order", "have", "skip"] | None = None
     pinned: bool | None = None

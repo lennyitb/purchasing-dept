@@ -45,7 +45,7 @@
 <div class="scroll">
 <table class="grid lines">
   <thead><tr>
-    <th>Function</th><th>Spec</th><th class="num">Qty</th><th>Parts that fit (best first)</th><th>Where</th><th>Notes</th><th>Status</th>
+    <th>Function</th><th>Spec</th><th class="num">Qty</th><th>Parts that fit (best first)</th><th>Notes</th><th>Status</th>
     <th title="Pinned: only the top-ranked part will do">Pin</th>
     <th title="Footprint free: package and mount type may change too">FP free</th>
     {% for v in p.variants %}<th class="variant-col" title="Used by {{ v.name }}">{{ v.name }}</th>{% endfor %}
@@ -53,7 +53,7 @@
   </tr></thead>
   <tbody>
   {% for cat, lines in groups %}
-    <tr class="group"><th colspan="{{ 10 + p.variants|length }}">{{ cat or 'Uncategorized' }}</th></tr>
+    <tr class="group"><th colspan="{{ 9 + p.variants|length }}">{{ cat or 'Uncategorized' }}</th></tr>
   {% for l in lines %}
     {% set api = '/api/lines/' ~ l.id %}
     {% set live = l.candidates|rejectattr('rejected')|list %}
@@ -69,7 +69,6 @@
           {% else %}<span class="muted">none yet</span>{% endif %}
         </button>
       </td>
-      <td><input class="short" value="{{ l.supplier_hint }}" data-api="{{ api }}" data-field="supplier_hint" aria-label="Supplier hint"></td>
       <td><input class="wide" value="{{ l.notes }}" data-api="{{ api }}" data-field="notes" aria-label="Notes"></td>
       <td><select data-api="{{ api }}" data-field="status" aria-label="Status">
         {% for s in statuses %}<option value="{{ s }}" {% if l.status == s %}selected{% endif %}>{{ {'order':'Order','have':'Have it','skip':'Skip'}[s] }}</option>{% endfor %}
@@ -82,7 +81,7 @@
       <td><button class="danger small" data-delete="{{ api }}" data-confirm="Delete line {{ l.function }}?" aria-label="Delete line">✕</button></td>
     </tr>
     <tr class="cands" id="cands-{{ l.id }}" hidden>
-      <td colspan="{{ 10 + p.variants|length }}">
+      <td colspan="{{ 9 + p.variants|length }}">
         <table class="grid inner">
           <thead><tr><th class="num">#</th><th>MPN</th><th>Maker</th><th>What it is</th><th>Notes</th><th>From</th><th></th></tr></thead>
           <tbody>
@@ -118,7 +117,7 @@
     </tr>
   {% endfor %}
   {% else %}
-    <tr><td colspan="{{ 10 + p.variants|length }}" class="muted">No lines yet.</td></tr>
+    <tr><td colspan="{{ 9 + p.variants|length }}" class="muted">No lines yet.</td></tr>
   {% endfor %}
   </tbody>
 </table>

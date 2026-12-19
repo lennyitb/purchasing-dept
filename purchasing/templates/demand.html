@@ -9,9 +9,9 @@
 <p>Building:
 {% for b in d.building %}<a class="tag build" href="/projects/{{ b.project_id }}">{{ b.project }} · {{ b.name }} × {{ b.build_qty }}</a> {% endfor %}
 </p>
-<p class="hint">Lines marked Order in those variants, times how many you're building, less inventory with the same MPN. Prices and the cheapest supplier mix come in the next steps.</p>
+<p class="hint">Lines marked Order in those variants, times how many you're building, less inventory with the same MPN. Which supplier each part comes from is not decided here: the order proposal (coming with pricing) picks the cheapest mix of parts and suppliers, shipping included, from every ranked alternative.</p>
 <table class="grid">
-  <thead><tr><th>Project</th><th>Function</th><th>Spec</th><th>Top pick</th><th>Where</th><th class="num">Need</th><th class="num">On hand</th><th class="num">To buy</th><th>For</th></tr></thead>
+  <thead><tr><th>Project</th><th>Function</th><th>Spec</th><th>Top pick</th><th class="num">Need</th><th class="num">On hand</th><th class="num">To buy</th><th>For</th></tr></thead>
   <tbody>
   {% for i in d["items"] %}
   <tr{% if i.to_buy <= 0 %} class="covered"{% endif %}>
@@ -19,14 +19,13 @@
     <td>{{ i.function }}{% if i.pinned %} <span class="tag" title="Only this exact MPN">pinned</span>{% endif %}</td>
     <td class="muted">{{ i.spec }}</td>
     <td>{{ i.mpn }}{% if i.manufacturer %} <span class="muted">({{ i.manufacturer }})</span>{% endif %}{% if i.alternatives %} <a class="tag" href="/projects/{{ i.project_id }}?open={{ i.line_id }}#line-{{ i.line_id }}">+{{ i.alternatives }} alt</a>{% endif %}</td>
-    <td>{{ i.supplier_hint }}</td>
     <td class="num">{{ '%g' % i.need }}</td>
     <td class="num">{{ '%g' % i.on_hand if i.on_hand else '' }}</td>
     <td class="num"><b>{{ '%g' % i.to_buy }}</b></td>
     <td class="muted">{{ i.variants|join(', ') }}</td>
   </tr>
   {% else %}
-  <tr><td colspan="9" class="muted">Nothing to order: every line is Have it or Skip.</td></tr>
+  <tr><td colspan="8" class="muted">Nothing to order: every line is Have it or Skip.</td></tr>
   {% endfor %}
   </tbody>
 </table>
