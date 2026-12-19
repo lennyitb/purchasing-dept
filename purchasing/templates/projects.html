@@ -4,12 +4,12 @@
 <h1>Projects</h1>
 {% if projects %}
 <table class="grid">
-  <thead><tr><th>Project</th><th class="num">Lines</th><th class="num">Variants</th><th>Building</th><th>Notes</th></tr></thead>
+  <thead><tr><th>Project</th><th class="num">Parts</th><th class="num">Variants</th><th>Building</th><th>Notes</th></tr></thead>
   <tbody>
   {% for p in projects %}
     <tr>
       <td><a href="/projects/{{ p.id }}">{{ p.name }}</a></td>
-      <td class="num">{{ p.line_count }}</td>
+      <td class="num"><a href="/?project={{ p.name|urlencode }}">{{ p.line_count }}</a></td>
       <td class="num">{{ p.variant_count }}</td>
       <td>{% if p.building_count %}<span class="tag build">{{ p.building_count }} variant{{ 's' if p.building_count != 1 }}</span>{% endif %}</td>
       <td class="muted">{{ p.notes|truncate(90) }}</td>

@@ -11,7 +11,8 @@
 <header class="top">
   <a class="brand" href="/">Purchasing dept</a>
   <nav>
-    <a href="/" {% if nav == 'projects' %}aria-current="page"{% endif %}>Projects</a>
+    <a href="/" {% if nav == 'parts' %}aria-current="page"{% endif %}>Parts</a>
+    <a href="/projects" {% if nav == 'projects' %}aria-current="page"{% endif %}>Projects</a>
     <a href="/inventory" {% if nav == 'inventory' %}aria-current="page"{% endif %}>Inventory</a>
     <a href="/demand" {% if nav == 'demand' %}aria-current="page"{% endif %}>To buy</a>
   </nav>

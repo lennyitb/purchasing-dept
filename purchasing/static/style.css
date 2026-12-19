@@ -82,3 +82,15 @@ button:disabled { opacity: .35; cursor: default; }
 form.add-cand { margin-top: 6px; }
 table.grid form.add-cand input { border: 1px solid var(--line); background: var(--input); min-width: 9rem; }
 table.grid form.add-cand label.grow input { min-width: 20rem; }
+.parts-head { display: flex; align-items: baseline; gap: 1rem; }
+th[data-sort] { cursor: pointer; user-select: none; }
+th[data-sort]:hover { color: var(--fg); }
+th[aria-sort=ascending]::after { content: " ▲"; }
+th[aria-sort=descending]::after { content: " ▼"; }
+tr.filters th { padding-top: 0; padding-bottom: 6px; }
+tr.filters input, tr.filters select { width: 100%; min-width: 4rem; font-size: 12px; padding: 2px 4px; border: 1px solid var(--line); border-radius: 4px; background: var(--input); font-weight: normal; }
+td.chips { white-space: nowrap; }
+button.chip { font-size: 11px; padding: 1px 8px; margin: 0 3px 0 0; border-radius: 10px; border: 1px dashed var(--line); background: transparent; color: var(--muted); }
+button.chip.on { border: 1px solid var(--accent); background: color-mix(in srgb, var(--accent) 12%, transparent); color: var(--fg); }
+a.button-link { display: inline-block; padding: 5px 12px; border-radius: 5px; border: 1px solid var(--accent); text-decoration: none; }
+table.grid input.cat { min-width: 7.5rem; }

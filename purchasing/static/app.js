@@ -98,3 +98,121 @@
     else window.location.reload();
   });
 })();
+
+// Variant chips: click to add the line to a variant or take it out.
+document.addEventListener("click", async (ev) => {
+  const chip = ev.target.closest("button.chip[data-member]");
+  if (!chip) return;
+  const on = chip.getAttribute("aria-pressed") === "true";
+  const res = await fetch(chip.dataset.member, { method: on ? "DELETE" : "PUT" });
+  const status = document.getElementById("save-status");
+  if (!res.ok) { if (status) { status.textContent = "Not saved"; status.className = "error"; } return; }
+  chip.setAttribute("aria-pressed", String(!on));
+  chip.classList.toggle("on", !on);
+  if (status) { status.textContent = "Saved"; status.className = "ok"; }
+});
+
+// Parts table: a filter per column, click a heading to sort.
+(function () {
+  const table = document.getElementById("parts");
+  if (!table) return;
+  const STATUS_RANK = { order: 0, skip: 1, have: 2 };
+  const bodies = () => [...table.querySelectorAll("tbody.line")];
+  const filters = [...table.querySelectorAll("[data-filter]")];
+  let sort = { key: null, dir: 1 };
+
+  const field = (tb, name) => {
+    const el = tb.querySelector(`[data-field="${name}"]`);
+    if (!el) return "";
+    return el.type === "checkbox" ? (el.checked ? "1" : "0") : el.value;
+  };
+  function value(tb, key) {
+    switch (key) {
+      case "project": return tb.dataset.project;
+      case "parts": return tb.querySelector("td.parts").dataset.text + " " + tb.querySelector("td.parts").textContent;
+      case "variants":
+        return [...tb.querySelectorAll("button.chip.on")].map((c) => c.textContent).join(" ");
+      case "qty": return Number(field(tb, "qty"));
+      default: return field(tb, key);
+    }
+  }
+  function matches(tb) {
+    return filters.every((f) => {
+      const want = f.value.trim();
+      if (!want) return true;
+      const key = f.dataset.filter;
+      const have = String(value(tb, key));
+      if (f.tagName === "SELECT") {
+        if (want.startsWith("!")) return have !== want.slice(1);
+        return have === want;
+      }
+      return have.toLowerCase().includes(want.toLowerCase());
+    });
+  }
+  function compare(a, b) {
+    if (!sort.key) {
+      const r = STATUS_RANK[field(a, "status")] - STATUS_RANK[field(b, "status")];
+      return r || Number(a.dataset.pos) - Number(b.dataset.pos);
+    }
+    let x = value(a, sort.key), y = value(b, sort.key);
+    if (sort.key === "status") { x = STATUS_RANK[x]; y = STATUS_RANK[y]; }
+    const r = typeof x === "number" ? x - y : String(x).localeCompare(String(y), undefined, { numeric: true, sensitivity: "base" });
+    return (r || Number(a.dataset.pos) - Number(b.dataset.pos)) * (r ? sort.dir : 1);
+  }
+  function apply() {
+    const all = bodies();
+    let shown = 0;
+    all.sort(compare).forEach((tb) => {
+      const ok = matches(tb);
+      tb.hidden = !ok;
+      if (ok) shown++;
+      table.insertBefore(tb, document.getElementById("no-match"));
+    });
+    document.getElementById("no-match").hidden = shown > 0;
+    const count = document.getElementById("parts-count");
+    if (count) count.textContent = shown === all.length ? `${all.length} parts` : `${shown} of ${all.length} parts`;
+    table.querySelectorAll("th[data-sort]").forEach((th) => {
+      th.removeAttribute("aria-sort");
+      if (th.dataset.sort === sort.key) th.setAttribute("aria-sort", sort.dir > 0 ? "ascending" : "descending");
+    });
+    // Keep filters in the address so a filtered view can be bookmarked.
+    const q = new URLSearchParams();
+    filters.forEach((f) => { if (f.value) q.set(f.dataset.filter, f.value); });
+    if (sort.key) q.set("sort", (sort.dir < 0 ? "-" : "") + sort.key);
+    const open = new URLSearchParams(location.search).get("open");
+    if (open) q.set("open", open);
+    history.replaceState(null, "", location.pathname + (q.toString() ? "?" + q : "") + location.hash);
+  }
+
+  const params = new URLSearchParams(location.search);
+  filters.forEach((f) => {
+    const v = params.get(f.dataset.filter);
+    if (v === null) return;
+    if (f.tagName === "SELECT" && ![...f.options].some((o) => o.value === v || o.text === v)) {
+      f.add(new Option(v, v));
+    }
+    f.value = v;
+  });
+  const s = params.get("sort");
+  if (s) sort = { key: s.replace(/^-/, ""), dir: s.startsWith("-") ? -1 : 1 };
+  // Preselect the filtered project in the add form.
+  const proj = params.get("project"), sel = document.getElementById("add-project");
+  if (proj && sel) [...sel.options].forEach((o) => { if (o.text === proj) sel.value = o.value; });
+
+  filters.forEach((f) => f.addEventListener("input", apply));
+  table.querySelectorAll("th[data-sort]").forEach((th) => {
+    th.addEventListener("click", () => {
+      const key = th.dataset.sort;
+      if (sort.key !== key) sort = { key, dir: 1 };
+      else if (sort.dir === 1) sort.dir = -1;
+      else sort = { key: null, dir: 1 };
+      apply();
+    });
+  });
+  document.getElementById("clear-filters").addEventListener("click", () => {
+    filters.forEach((f) => (f.value = ""));
+    sort = { key: null, dir: 1 };
+    apply();
+  });
+  apply();
+})();

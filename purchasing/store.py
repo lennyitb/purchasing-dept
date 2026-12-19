@@ -159,6 +159,23 @@ def project_detail(conn, project_id: int) -> dict:
     return project
 
 
+def all_lines(conn) -> list[dict]:
+    """Every line of every project, with its project, candidates and which of
+    its project's variants use it."""
+    out = []
+    for proj in list_projects(conn):
+        detail = project_detail(conn, proj["id"])
+        for line in detail["lines"]:
+            line["project"] = detail["name"]
+            line["variants"] = [
+                {"id": v["id"], "name": v["name"], "used": v["id"] in line["variant_ids"],
+                 "building": bool(v["building"])}
+                for v in detail["variants"]
+            ]
+            out.append(line)
+    return out
+
+
 # ---------------------------------------------------------------- lines
 
 

@@ -301,6 +301,20 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         return {"ok": True}
 
     @app.get("/", response_class=HTMLResponse)
+    def parts_page(request: Request, conn=Depends(get_conn)):
+        lines = store.all_lines(conn)
+        return templates.TemplateResponse(
+            request,
+            "parts.html",
+            {
+                "lines": lines,
+                "projects": store.list_projects(conn),
+                "categories": sorted({l["category"] for l in lines if l["category"]}),
+                "statuses": store.STATUSES,
+            },
+        )
+
+    @app.get("/projects", response_class=HTMLResponse)
     def projects_page(request: Request, conn=Depends(get_conn)):
         return templates.TemplateResponse(
             request, "projects.html", {"projects": store.list_projects(conn)}
@@ -317,24 +331,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     @app.get("/projects/{project_id}", response_class=HTMLResponse)
     def project_page(request: Request, project_id: int, conn=Depends(get_conn)):
         project = guard(store.project_detail, conn, project_id)
-        # Group lines by category, groups in order of first appearance.
-        groups: dict[str, list[dict]] = {}
-        for line in project["lines"]:
-            groups.setdefault(line["category"], []).append(line)
-        return templates.TemplateResponse(
-            request,
-            "project.html",
-            {
-                "p": project,
-                "groups": list(groups.items()),
-                "categories": [c for c in groups if c],
-                "statuses": store.STATUSES,
-            },
-        )
+        return templates.TemplateResponse(request, "project.html", {"p": project})
 
-    @app.post("/projects/{project_id}/lines")
+    @app.post("/lines")
     def lines_create_form(
-        project_id: int,
+        project_id: int = Form(...),
         function: str = Form(...),
         qty: float = Form(1),
         category: str = Form(""),
@@ -347,8 +348,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         data = dict(function=function, qty=qty, category=category, spec=spec,
                     mpn=mpn, manufacturer=manufacturer)
         # A new line goes into every variant; untick the ones that don't use it.
-        guard(store.create_line, conn, project_id, data, [v["id"] for v in project["variants"]])
-        return RedirectResponse(f"/projects/{project_id}#add-line", status_code=303)
+        lid = guard(store.create_line, conn, project_id, data,
+                    [v["id"] for v in project["variants"]])
+        return RedirectResponse(f"/?project={quote(project['name'])}#line-{lid}", status_code=303)
 
     @app.post("/projects/{project_id}/variants")
     def variants_create_form(
@@ -470,8 +472,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         line = guard(store.get_line, conn, line_id)
         guard(store.create_candidate, conn, line_id,
               dict(mpn=mpn, manufacturer=manufacturer, description=description, notes=notes))
-        return RedirectResponse(f"/projects/{line['project_id']}?open={line_id}#line-{line_id}",
-                                status_code=303)
+        return RedirectResponse(f"/?open={line_id}#line-{line_id}", status_code=303)
 
     @app.post("/api/projects/{project_id}/variants", status_code=201)
     def api_variant_create(project_id: int, body: VariantIn, conn=Depends(get_conn)):

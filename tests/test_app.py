@@ -28,10 +28,11 @@ def test_pages_render_after_import(client, alarm_clock):
     r = client.post("/api/import", json=alarm_clock)
     assert r.status_code == 201
     pid = r.json()["id"]
-    for path in ["/", f"/projects/{pid}", "/inventory", "/demand"]:
+    for path in ["/", "/projects", f"/projects/{pid}", "/inventory", "/demand"]:
         page = client.get(path)
         assert page.status_code == 200, path
-    assert "Alarm-set encoder" in client.get(f"/projects/{pid}").text
+    assert "Alarm-set encoder" in client.get("/").text
+    assert "Alarm clock" in client.get("/projects").text
     assert "V-15-1C25" in client.get("/demand").text
 
 
@@ -40,7 +41,8 @@ def test_forms(client):
     assert r.status_code == 303
     pid = int(r.headers["location"].rsplit("/", 1)[1])
     client.post(f"/projects/{pid}/variants", data={"name": "A"})
-    client.post(f"/projects/{pid}/lines", data={"function": "knob", "qty": "2"})
+    r = client.post("/lines", data={"project_id": pid, "function": "knob", "qty": "2"}, follow_redirects=False)
+    assert r.headers["location"].startswith("/?project=Clock")
     client.post(f"/projects/{pid}/variants", data={"name": "B", "copy_from": "1"})
     detail = client.get(f"/api/projects/{pid}").json()
     assert [len(v["lines"]) for v in detail["variants"]] == [1, 1]
@@ -111,8 +113,9 @@ def test_candidate_api_and_page(client, alarm_clock):
     assert client.post(f"/api/candidates/{cid}/move", json={"delta": -1}).status_code == 200
     assert client.get(f"/api/lines/{line['id']}/candidates").json()[0]["mpn"] == "V-15-1A5"
     assert client.patch(f"/api/candidates/{cid}", json={"rejected": True}).json()["rejected"] == 1
-    page = client.get(f"/projects/{pid}").text
+    page = client.get("/").text
     assert "V-15-1A5" in page and "Parts that fit" in page
+    assert "Show Alarm clock" in client.get(f"/projects/{pid}").text
     r = client.post(f"/lines/{line['id']}/candidates", data={"description": "generic V3 switch"},
                     follow_redirects=False)
     assert r.status_code == 303

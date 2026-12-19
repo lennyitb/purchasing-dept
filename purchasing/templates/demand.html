@@ -18,7 +18,7 @@
     <td class="nowrap"><a href="/projects/{{ i.project_id }}">{{ i.project }}</a></td>
     <td>{{ i.function }}{% if i.pinned %} <span class="tag" title="Only this exact MPN">pinned</span>{% endif %}</td>
     <td class="muted">{{ i.spec }}</td>
-    <td>{{ i.mpn }}{% if i.manufacturer %} <span class="muted">({{ i.manufacturer }})</span>{% endif %}{% if i.alternatives %} <a class="tag" href="/projects/{{ i.project_id }}?open={{ i.line_id }}#line-{{ i.line_id }}">+{{ i.alternatives }} alt</a>{% endif %}</td>
+    <td>{{ i.mpn }}{% if i.manufacturer %} <span class="muted">({{ i.manufacturer }})</span>{% endif %}{% if i.alternatives %} <a class="tag" href="/?open={{ i.line_id }}#line-{{ i.line_id }}">+{{ i.alternatives }} alt</a>{% endif %}</td>
     <td class="num">{{ '%g' % i.need }}</td>
     <td class="num">{{ '%g' % i.on_hand if i.on_hand else '' }}</td>
     <td class="num"><b>{{ '%g' % i.to_buy }}</b></td>

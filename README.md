@@ -13,6 +13,12 @@ Built in four steps:
 3. Specs and swaps: turn lines into testable specs and find cheaper parts that meet them.
 4. Optimizer and export: cheapest total landed cost, swap review, cart CSVs.
 
+## Pages
+
+- **Parts** (home): every part of every project in one table, a filter under each heading and click-to-sort headings. Parts you already have sit at the bottom by default. Filter the Project column to see one project; filters live in the address bar, so a view can be bookmarked.
+- **Projects**: notes and variants (which to build, how many).
+- **Inventory** and **To buy**.
+
 ## Model
 
 - **Project**: a thing you build, with a link to its source doc.
