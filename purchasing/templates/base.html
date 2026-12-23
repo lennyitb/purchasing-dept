@@ -25,7 +25,7 @@
   <span id="save-status" role="status" aria-live="polite"></span>
   <form method="post" action="/logout" class="logout"><button class="link">Sign out</button></form>
 </header>
-<main>
+<main class="{% block main_class %}{% endblock %}">
 {% block content %}{% endblock %}
 </main>
 </body>
