@@ -106,3 +106,6 @@ ul.offers li.match-rejected { color: var(--muted); text-decoration: line-through
 .totals .big { font-size: 1.6rem; font-weight: 650; }
 h2 .small { font-weight: normal; }
 form.add-offer { margin-top: 10px; }
+.tag.sugg { background: #fff3c4; color: #6b5200; }
+tr.suggested td { background: #fffbea; }
+.suggest-box { border: 1px solid #e6d27a; background: #fffbea; border-radius: 6px; padding: 0.5rem 1rem 1rem; margin: 1rem 0; }

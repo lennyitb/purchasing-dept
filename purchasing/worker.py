@@ -15,7 +15,7 @@ import time
 from datetime import date
 from typing import Callable
 
-from . import db, offers, store
+from . import db, discovery, offers, store
 from .recipes import RECIPES, query_for
 
 log = logging.getLogger("purchasing.worker")
@@ -27,14 +27,19 @@ PAUSE = (3.0, 7.0)  # seconds between lookups, to be polite
 
 
 def wanted_candidates(conn) -> list[int]:
-    """Live candidates of every line the Build variants still need to buy."""
+    """Live candidates of every line the Build variants still need to buy.
+
+    Suggestions are left out (the weekly spec search keeps their prices), and
+    so are listings found by search that have no part number to look up: the
+    search refreshes those too."""
     lines = [i["line_id"] for i in store.demand(conn)["items"] if i["to_buy"] > 0]
     if not lines:
         return []
     rows = conn.execute(
-        f"SELECT id FROM candidates WHERE NOT rejected AND line_id IN ({', '.join('?' * len(lines))})"
-        " ORDER BY line_id, rank",
-        lines,
+        f"SELECT id FROM candidates WHERE NOT rejected AND NOT suggested"
+        f" AND NOT (mpn = '' AND source IN ({', '.join('?' * len(RECIPES))}))"
+        f" AND line_id IN ({', '.join('?' * len(lines))}) ORDER BY line_id, rank",
+        [*RECIPES, *lines],
     )
     return [r["id"] for r in rows]
 
@@ -94,27 +99,39 @@ class Worker(threading.Thread):
     def run(self):
         conn = db.connect(self.db_path)
         offers.requeue_stuck(conn)
+        discovery.requeue_stuck(conn)
         browser = Browser()
         last_refresh = 0.0
         while not self.stop_event.is_set():
             try:
                 if time.time() - last_refresh > REFRESH_EVERY:
                     n = offers.enqueue(conn, wanted_candidates(conn))
-                    if n:
-                        log.info("queued %d price lookups", n)
+                    m = discovery.enqueue(conn, discovery.wanted_lines(conn))
+                    if n or m:
+                        log.info("queued %d price lookups, %d spec searches", n, m)
                     last_refresh = time.time()
                 job = offers.claim_job(conn)
-                if not job:
+                search = None if job else discovery.claim_job(conn)
+                if not job and not search:
                     self.wake.wait(30)
                     self.wake.clear()
                     continue
-                try:
-                    found = run_job(conn, job, browser.fetch)
-                    offers.finish_job(conn, job["id"], found=found)
-                except Exception as e:  # one bad page shouldn't stop the queue
-                    log.warning("lookup %s failed: %s", job["id"], e)
-                    offers.finish_job(conn, job["id"], error=f"{type(e).__name__}: {e}")
-                    browser.close()
+                if job:
+                    try:
+                        found = run_job(conn, job, browser.fetch)
+                        offers.finish_job(conn, job["id"], found=found)
+                    except Exception as e:  # one bad page shouldn't stop the queue
+                        log.warning("lookup %s failed: %s", job["id"], e)
+                        offers.finish_job(conn, job["id"], error=f"{type(e).__name__}: {e}")
+                        browser.close()
+                else:
+                    try:
+                        added, query = discovery.run_job(conn, search, browser.fetch)
+                        discovery.finish_job(conn, search["id"], found=added, query=query)
+                    except Exception as e:
+                        log.warning("search %s failed: %s", search["id"], e)
+                        discovery.finish_job(conn, search["id"], error=f"{type(e).__name__}: {e}")
+                        browser.close()
                 self.stop_event.wait(random.uniform(*PAUSE))
             except Exception:
                 log.exception("worker loop")

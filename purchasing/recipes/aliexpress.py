@@ -52,23 +52,65 @@ def _days_until(month: str, day: int, today: date) -> int | None:
     return (when - today).days
 
 
+def _card(card: dict, today: date) -> dict | None:
+    """The parts of a search card that don't depend on what we looked for."""
+    href = card.get("href", "")
+    m = re.search(r"/item/(\d+)\.html", href)
+    if not m:
+        return None
+    rows = [r.strip() for r in card.get("text", "").split("\n") if r.strip()]
+    if not rows:
+        return None
+    prices = [float(p.group(1).replace(",", "")) for r in rows if (p := _PRICE.match(r))]
+    if not prices:
+        return None
+    title = rows[0]
+    packs = [int(x) for x in _PACK.findall(title)]
+    pack = packs[0] if len(packs) == 1 else 1
+    breaks = [[pack, prices[0] / pack]]
+    for r in rows:
+        e = _EACH.match(r)
+        if e:
+            breaks.append([int(e.group(2)) * pack, float(e.group(1).replace(",", "")) / pack])
+    days = None
+    for r in rows:
+        d = _DELIVERY.search(r)
+        if d:
+            days = _days_until(d.group(1), int(d.group(2)), today)
+            break
+    return {
+        "sku": m.group(1),
+        "title": title,
+        "url": href,
+        "price_breaks": breaks,
+        "moq": pack,
+        "multiple": pack,
+        "stock": None,
+        "ship_days": days,
+        "package": "",
+        "pack": pack,
+        "multi_pack": bool(_MULTI_PACK.search(title) or len(packs) > 1),
+        "kit": bool(_KIT.search(title)),
+    }
+
+
+def _finish(o: dict, match: str, notes: list[str]) -> dict:
+    pack = o.pop("pack")
+    o.pop("multi_pack"), o.pop("kit")
+    o["match"] = match
+    o["match_note"] = " ".join(notes + ([f"Sold in packs of {pack}."] if pack > 1 else []))
+    return o
+
+
 def parse(raw, candidate: dict, line: dict, today: date | None = None) -> list[dict]:
     today = today or date.today()
     mpn = norm(candidate.get("mpn", ""))
     out = []
     for card in raw or []:
-        href = card.get("href", "")
-        m = re.search(r"/item/(\d+)\.html", href)
-        if not m:
+        o = _card(card, today)
+        if not o:
             continue
-        rows = [r.strip() for r in card.get("text", "").split("\n") if r.strip()]
-        if not rows:
-            continue
-        title = rows[0]
-        prices = [float(p.group(1).replace(",", "")) for r in rows if (p := _PRICE.match(r))]
-        if not prices:
-            continue
-        price = prices[0]
+        title = o["title"]
         notes = []
         if mpn:
             tokens = _part_tokens(title)
@@ -86,40 +128,36 @@ def parse(raw, candidate: dict, line: dict, today: date | None = None) -> list[d
         else:
             match = "review"
             notes.append("Found by searching the description: check it fits.")
-        packs = [int(x) for x in _PACK.findall(title)]
-        pack = packs[0] if len(packs) == 1 else 1
-        if _MULTI_PACK.search(title) or len(packs) > 1:
+        if o["multi_pack"]:
             match = "review" if match != "likely" else "likely"
             notes.append("Listing offers several pack sizes: check which one this price is.")
-        if _KIT.search(title):
+        if o["kit"]:
             match = "review"
             notes.append("A kit of mixed parts: only some pieces are this part.")
-        breaks = [[pack, price / pack]]
-        for r in rows:
-            e = _EACH.match(r)
-            if e:
-                breaks.append([int(e.group(2)) * pack, float(e.group(1).replace(",", "")) / pack])
-        days = None
-        for r in rows:
-            d = _DELIVERY.search(r)
-            if d:
-                days = _days_until(d.group(1), int(d.group(2)), today)
-                break
-        out.append({
-            "sku": m.group(1),
-            "title": title,
-            "url": href,
-            "price_breaks": breaks,
-            "moq": pack,
-            "multiple": pack,
-            "stock": None,
-            "ship_days": days,
-            "package": "",
-            "match": match,
-            "match_note": " ".join(notes + ([f"Sold in packs of {pack}."] if pack > 1 else [])),
-        })
+        out.append(_finish(o, match, notes))
     order = {"exact": 0, "likely": 1, "review": 2}
     out.sort(key=lambda o: order[o["match"]])
     exact = [o for o in out if o["match"] != "review"]
     rest = [o for o in out if o["match"] == "review"]
     return (exact + rest)[:MAX_OFFERS] if mpn else rest[:3]
+
+
+def discover(raw, line: dict, today: date | None = None) -> list[dict]:
+    """Every priced listing a spec search turned up, each one a possible
+    alternative with its offer. A listing's card shows its cheapest option, so
+    the offer is "pick in listing": choose the size or value that fits."""
+    today = today or date.today()
+    out = []
+    for card in raw or []:
+        o = _card(card, today)
+        if not o:
+            continue
+        notes = ["The listing has options: pick the one that fits; the price shown is the cheapest."]
+        if o["kit"]:
+            notes.append("A kit of mixed parts.")
+        if o["multi_pack"]:
+            notes.append("Several pack sizes.")
+        o = _finish(o, "likely", notes)
+        o.update({"mpn": "", "manufacturer": "", "description": o["title"][:200]})
+        out.append(o)
+    return out

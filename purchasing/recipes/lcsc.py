@@ -41,15 +41,39 @@ def _products(raw) -> list[dict]:
     return out
 
 
+def _offer(it) -> dict | None:
+    """One LCSC product as an offer dict (match left for the caller), or None
+    when it has no price or isn't sold outside China."""
+    prices = [p for p in it.get("productPriceList") or [] if p.get("usdPrice") is not None]
+    if not prices or it.get("isForeignOnsale") is False:
+        return None
+    model = it.get("productModel") or ""
+    desc = it.get("productDescEn") or ""
+    return {
+        "sku": it.get("productCode", ""),
+        "title": " ".join(x for x in (it.get("brandNameEn"), model, desc) if x),
+        "url": f"https://www.lcsc.com/product-detail/{it.get('productCode', '')}.html",
+        "price_breaks": [[int(p["ladder"]), float(p["usdPrice"])] for p in prices],
+        "moq": int(it.get("minBuyNumber") or prices[0]["ladder"]),
+        "multiple": int(it.get("split") or 1),
+        "stock": it.get("stockNumber"),
+        "package": it.get("encapStandard") or "",
+        # what the part is, for a suggested alternative
+        "mpn": model,
+        "manufacturer": it.get("brandNameEn") or "",
+        "description": " ".join(x for x in (desc, it.get("encapStandard")) if x),
+    }
+
+
 def parse(raw, candidate: dict, line: dict, today=None) -> list[dict]:
     mpn = norm(candidate.get("mpn", ""))
     out = []
     for it in _products(raw):
-        prices = [p for p in it.get("productPriceList") or [] if p.get("usdPrice") is not None]
-        if not prices or it.get("isForeignOnsale") is False:
+        o = _offer(it)
+        if not o:
             continue
-        model = it.get("productModel") or ""
-        desc = it.get("productDescEn") or ""
+        model, desc = o.pop("mpn"), o.pop("description")
+        o.pop("manufacturer")
         match, note = "review", "Found by searching the description: check it fits."
         if mpn:
             if norm(model) == mpn:
@@ -59,19 +83,19 @@ def parse(raw, candidate: dict, line: dict, today=None) -> list[dict]:
             else:
                 continue
         if wants_tht(line) and "surface mount" in desc.lower():
-            match, note = "review", f"Surface mount ({it.get('encapStandard', '')}); the spec asks for through-hole."
-        out.append({
-            "sku": it.get("productCode", ""),
-            "title": " ".join(x for x in (it.get("brandNameEn"), model, desc) if x),
-            "url": f"https://www.lcsc.com/product-detail/{it.get('productCode', '')}.html",
-            "price_breaks": [[int(p["ladder"]), float(p["usdPrice"])] for p in prices],
-            "moq": int(it.get("minBuyNumber") or prices[0]["ladder"]),
-            "multiple": int(it.get("split") or 1),
-            "stock": it.get("stockNumber"),
-            "package": it.get("encapStandard") or "",
-            "match": match,
-            "match_note": note,
-        })
+            match, note = "review", f"Surface mount ({o['package']}); the spec asks for through-hole."
+        out.append({**o, "match": match, "match_note": note})
     exact = [o for o in out if o["match"] == "exact"]
     rest = [o for o in out if o["match"] != "exact"]
     return (exact + rest)[:MAX_OFFERS] if mpn else rest[:3]
+
+
+def discover(raw, line: dict, today=None) -> list[dict]:
+    """Every priced product a spec search turned up, each one a possible
+    alternative (mpn, manufacturer, description) with its offer."""
+    out = []
+    for it in _products(raw):
+        o = _offer(it)
+        if o:
+            out.append({**o, "match": "exact", "match_note": ""})
+    return out

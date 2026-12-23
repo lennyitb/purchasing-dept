@@ -166,6 +166,24 @@ MIGRATIONS: list[str] = [
     );
     CREATE INDEX price_jobs_status ON price_jobs(status, id);
     """,
+    # 5: alternatives found by searching suppliers for a line's spec
+    """
+    ALTER TABLE candidates ADD COLUMN suggested INTEGER NOT NULL DEFAULT 0;
+    ALTER TABLE lines ADD COLUMN search TEXT NOT NULL DEFAULT '';
+    CREATE TABLE search_jobs (
+        id            INTEGER PRIMARY KEY,
+        line_id       INTEGER NOT NULL REFERENCES lines(id) ON DELETE CASCADE,
+        supplier_id   INTEGER NOT NULL REFERENCES suppliers(id) ON DELETE CASCADE,
+        query         TEXT NOT NULL DEFAULT '',
+        status        TEXT NOT NULL DEFAULT 'queued'
+                      CHECK (status IN ('queued', 'running', 'done', 'error')),
+        error         TEXT NOT NULL DEFAULT '',
+        found         INTEGER NOT NULL DEFAULT 0,
+        created_at    TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        finished_at   TEXT
+    );
+    CREATE INDEX search_jobs_status ON search_jobs(status, id);
+    """,
 ]
 
 

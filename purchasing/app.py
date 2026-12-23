@@ -17,7 +17,7 @@ from pydantic import BaseModel
 
 from datetime import date
 
-from . import auth, db, importer, offers, pricing, store, worker
+from . import auth, db, discovery, importer, offers, pricing, store, worker
 
 HERE = Path(__file__).parent
 
@@ -58,6 +58,7 @@ class CandidatePatch(BaseModel):
     notes: str | None = None
     source: str | None = None
     rejected: bool | None = None
+    suggested: bool | None = None
 
 
 class OrderIn(BaseModel):
@@ -92,6 +93,7 @@ class LinePatch(BaseModel):
     pinned: bool | None = None
     footprint_free: bool | None = None
     position: int | None = None
+    search: str | None = None
 
 class VariantIn(BaseModel):
     name: str
@@ -369,6 +371,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         lines = store.all_lines(conn)
         by_cand = offers.offers_by_candidate(conn)
         for line in lines:
+            line["search_default"] = discovery.spec_query({**line, "search": ""})
             for c in line["candidates"]:
                 c["offers"] = by_cand.get(c["id"], [])
         return templates.TemplateResponse(
@@ -467,13 +470,41 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     @app.get("/proposal", response_class=HTMLResponse)
     def proposal_page(request: Request, need_by: str | None = None, conn=Depends(get_conn)):
         nb = parse_date(need_by)
+        prop = pricing.propose(conn, nb)
+        alt = pricing.propose(conn, nb, include_suggested=True)
+        swaps = [r for c in alt.carts for r in c["rows"] if r["option"].candidate["suggested"]]
         return templates.TemplateResponse(request, "proposal.html", {
-            "prop": pricing.propose(conn, nb),
+            "prop": prop,
+            "alt": alt if swaps else None,
+            "alt_suppliers": {x["id"]: x["name"] for x in offers.list_suppliers(conn)},
+            "swaps": swaps,
+            "searches": discovery.summary(conn),
             "need_by": need_by or "",
             "jobs": offers.job_summary(conn),
             "worker_on": app.state.worker is not None,
             "building": store.demand(conn)["building"],
         })
+
+    @app.post("/searches/refresh")
+    def searches_refresh_form(conn=Depends(get_conn)):
+        discovery.enqueue(conn, discovery.wanted_lines(conn), max_age_hours=0)
+        wake_worker()
+        return RedirectResponse("/proposal", status_code=303)
+
+    @app.post("/lines/{line_id}/search")
+    def line_search_form(line_id: int, conn=Depends(get_conn)):
+        guard(store.get_line, conn, line_id)
+        discovery.enqueue(conn, [line_id], max_age_hours=0)
+        wake_worker()
+        return RedirectResponse(f"/?open={line_id}#line-{line_id}", status_code=303)
+
+    @app.post("/api/lines/{line_id}/search")
+    def api_line_search(line_id: int, conn=Depends(get_conn)):
+        guard(store.get_line, conn, line_id)
+        n = discovery.enqueue(conn, [line_id], max_age_hours=0)
+        wake_worker()
+        return {"queued": n, "query": discovery.spec_query(store.get_line(conn, line_id)),
+                "worker_running": app.state.worker is not None}
 
     @app.post("/prices/refresh")
     def prices_refresh_form(conn=Depends(get_conn)):
@@ -698,11 +729,14 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     @app.get("/api/prices/status")
     def api_prices_status(conn=Depends(get_conn)):
-        return {**offers.job_summary(conn), "worker_running": app.state.worker is not None}
+        return {**offers.job_summary(conn), "searches": discovery.summary(conn),
+                "worker_running": app.state.worker is not None}
 
     @app.get("/api/proposal")
     def api_proposal(need_by: str | None = None, conn=Depends(get_conn)):
         p = pricing.propose(conn, parse_date(need_by))
+        alt = pricing.propose(conn, parse_date(need_by), include_suggested=True)
+        swaps = [r for c in alt.carts for r in c["rows"] if r["option"].candidate["suggested"]]
         return {
             "total": round(p.total, 2), "parts": round(p.parts, 2),
             "shipping": round(p.shipping, 2), "tariff": round(p.tariff, 2),
@@ -724,6 +758,17 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             } for c in p.carts],
             "unpriced": [{"project": i["project"], "function": i["function"]} for i in p.unpriced],
             "too_slow": [{"project": i["project"], "function": i["function"]} for i in p.too_slow],
+            "with_suggestions": {
+                "total": round(alt.total, 2), "lines_priced": alt.lines_priced,
+                "suggestions": [{
+                    "candidate_id": r["option"].candidate["id"],
+                    "project": r["item"]["project"], "function": r["item"]["function"],
+                    "supplier": offers.get_supplier(conn, r["option"].supplier_id)["name"],
+                    "mpn": r["option"].candidate["mpn"],
+                    "description": r["option"].candidate["description"],
+                    "cost": round(r["option"].cost, 2), "url": r["option"].offer["url"],
+                } for r in swaps],
+            } if swaps else None,
         }
 
     return app

@@ -15,12 +15,14 @@ LINE_FIELDS = (
     "pinned",
     "footprint_free",
     "position",
+    "search",
 )
 PROJECT_FIELDS = ("name", "notes", "source_url")
 VARIANT_FIELDS = ("name", "notes", "build_qty", "building", "position")
 INVENTORY_FIELDS = ("description", "mpn", "qty", "location", "notes")
 CANDIDATE_FIELDS = (
     "mpn", "manufacturer", "description", "supplier_hint", "url", "notes", "source", "rejected",
+    "suggested",
 )
 STATUSES = ("order", "have", "skip")
 
@@ -41,7 +43,7 @@ def _update(conn, table: str, allowed: Iterable[str], row_id: int, data: dict) -
         return
     if "status" in fields and fields["status"] not in STATUSES:
         raise ValueError(f"status must be one of {STATUSES}")
-    for flag in ("pinned", "footprint_free", "building", "rejected"):
+    for flag in ("pinned", "footprint_free", "building", "rejected", "suggested"):
         if flag in fields:
             fields[flag] = 1 if fields[flag] else 0
     sets = ", ".join(f"{k} = ?" for k in fields)
@@ -142,13 +144,13 @@ def project_detail(conn, project_id: int) -> dict:
     cands: dict[int, list[dict]] = {l["id"]: [] for l in lines}
     for c in conn.execute(
         """SELECT c.* FROM candidates c JOIN lines l ON l.id = c.line_id
-            WHERE l.project_id = ? ORDER BY c.rejected, c.rank, c.id""",
+            WHERE l.project_id = ? ORDER BY c.rejected, c.suggested, c.rank, c.id""",
         (project_id,),
     ):
         cands[c["line_id"]].append(dict(c))
     for line in lines:
         line["candidates"] = cands[line["id"]]
-        top = next((c for c in line["candidates"] if not c["rejected"]), None)
+        top = next((c for c in line["candidates"] if not c["rejected"] and not c["suggested"]), None)
         line["mpn"] = top["mpn"] if top else ""
         line["manufacturer"] = top["manufacturer"] if top else ""
         line["variant_ids"] = [
@@ -330,7 +332,7 @@ def list_candidates(conn, line_id: int) -> list[dict]:
     return [
         dict(r)
         for r in conn.execute(
-            "SELECT * FROM candidates WHERE line_id = ? ORDER BY rejected, rank, id", (line_id,)
+            "SELECT * FROM candidates WHERE line_id = ? ORDER BY rejected, suggested, rank, id", (line_id,)
         )
     ]
 
@@ -348,8 +350,9 @@ def create_candidate(conn, line_id: int, data: dict, rank: int | None = None) ->
     fields = {k: v for k, v in data.items() if k in CANDIDATE_FIELDS}
     if not any(str(fields.get(k, "")).strip() for k in ("mpn", "description", "manufacturer")):
         raise ValueError("a candidate needs an MPN, a maker or a description")
-    if "rejected" in fields:
-        fields["rejected"] = 1 if fields["rejected"] else 0
+    for flag in ("rejected", "suggested"):
+        if flag in fields:
+            fields[flag] = 1 if fields[flag] else 0
     mpn = str(fields.get("mpn", "")).strip()
     if mpn and conn.execute(
         "SELECT 1 FROM candidates WHERE line_id = ? AND mpn = ? COLLATE NOCASE", (line_id, mpn)
@@ -398,7 +401,8 @@ def reorder_candidates(conn, line_id: int, ids: list[int]) -> None:
 
 def move_candidate(conn, cand_id: int, delta: int) -> None:
     c = get_candidate(conn, cand_id)
-    ids = [x["id"] for x in list_candidates(conn, c["line_id"]) if not x["rejected"]]
+    ids = [x["id"] for x in list_candidates(conn, c["line_id"])
+           if not x["rejected"] and not x["suggested"]]
     if cand_id not in ids:
         return
     i = ids.index(cand_id)
@@ -454,7 +458,7 @@ def demand(conn) -> dict:
     comes with specs and candidates (step 3).
     """
     cand_rows = conn.execute(
-        "SELECT * FROM candidates WHERE NOT rejected ORDER BY line_id, rank, id"
+        "SELECT * FROM candidates WHERE NOT rejected AND NOT suggested ORDER BY line_id, rank, id"
     ).fetchall()
     cands: dict[int, list[dict]] = {}
     for c in cand_rows:

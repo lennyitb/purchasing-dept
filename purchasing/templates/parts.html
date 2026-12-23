@@ -42,7 +42,8 @@
   </thead>
   {% for l in lines %}
   {% set api = '/api/lines/' ~ l.id %}
-  {% set live = l.candidates|rejectattr('rejected')|list %}
+  {% set live = l.candidates|rejectattr('rejected')|rejectattr('suggested')|list %}
+  {% set sugg = l.candidates|rejectattr('rejected')|selectattr('suggested')|list %}
   <tbody class="line" id="line-{{ l.id }}" data-id="{{ l.id }}" data-pos="{{ loop.index }}" data-project="{{ l.project }}">
     <tr class="status-{{ l.status }}">
       <td class="nowrap"><a href="/projects/{{ l.project_id }}">{{ l.project }}</a></td>
@@ -56,6 +57,7 @@
           {% if live %}<b>{{ live[0].mpn or live[0].description or live[0].manufacturer }}</b>{% if live[0].mpn and live[0].manufacturer %} <span class="muted">{{ live[0].manufacturer }}</span>{% endif %}
           {% if live|length > 1 %}<span class="tag">+{{ live|length - 1 }} alt</span>{% endif %}
           {% else %}<span class="muted">none yet</span>{% endif %}
+          {% if sugg %}<span class="tag sugg" title="Found by searching suppliers for the spec: accept or reject them">{{ sugg|length }} suggested</span>{% endif %}
         </button>
       </td>
       <td><input class="wide" value="{{ l.notes }}" data-api="{{ api }}" data-field="notes" aria-label="Notes"></td>
@@ -73,15 +75,20 @@
           <thead><tr><th class="num">#</th><th>MPN</th><th>Maker</th><th>What it is</th><th>Notes</th><th>From</th><th></th></tr></thead>
           <tbody>
           {% for c in l.candidates %}{% set capi = '/api/candidates/' ~ c.id %}
-          <tr class="{{ 'rejected' if c.rejected }}">
-            <td class="num">{{ '' if c.rejected else loop.index }}</td>
+          <tr class="{{ 'rejected' if c.rejected }}{{ ' suggested' if c.suggested and not c.rejected }}">
+            <td class="num">{{ '' if c.rejected or c.suggested else loop.index }}</td>
             <td><input value="{{ c.mpn }}" data-api="{{ capi }}" data-field="mpn" aria-label="MPN"></td>
             <td><input value="{{ c.manufacturer }}" data-api="{{ capi }}" data-field="manufacturer" aria-label="Maker"></td>
             <td><input class="wide" value="{{ c.description }}" data-api="{{ capi }}" data-field="description" aria-label="What it is"></td>
             <td><input class="wide" value="{{ c.notes }}" data-api="{{ capi }}" data-field="notes" aria-label="Notes"></td>
-            <td><span class="tag src-{{ c.source }}" title="{{ {'bom':'From your BOM','claude':'Suggested by Claude, not yet checked','manual':'Added by you','search':'Found by supplier search'}.get(c.source, c.source) }}">{{ {'bom':'your BOM','claude':'Claude','manual':'you','search':'search'}.get(c.source, c.source) }}</span></td>
+            <td><span class="tag src-{{ c.source }}" title="{{ {'bom':'From your BOM','claude':'Suggested by Claude, not yet checked','manual':'Added by you','lcsc':'Found by searching LCSC for the spec','aliexpress':'Found by searching AliExpress for the spec'}.get(c.source, c.source) }}">{{ {'bom':'your BOM','claude':'Claude','manual':'you','lcsc':'LCSC search','aliexpress':'AliExpress search'}.get(c.source, c.source) }}</span>
+              {% if c.url and c.source in ('lcsc', 'aliexpress') %}<a href="{{ c.url }}" target="_blank" rel="noopener" class="small">listing</a>{% endif %}</td>
             <td class="actions">
-              {% if not c.rejected %}
+              {% if c.suggested and not c.rejected %}
+              <span class="tag sugg">suggested</span>
+              <button type="button" class="small" data-patch="{{ capi }}" data-body='{"suggested": false}' title="It fits: add it to the ranked list so proposals can use it">Accept</button>
+              <button type="button" class="small plain" data-patch="{{ capi }}" data-body='{"rejected": true}' title="Doesn't fit: never suggest it again">Reject</button>
+              {% elif not c.rejected %}
               <button type="button" class="small" data-move="{{ capi }}/move" data-delta="-1" aria-label="Rank higher" {% if loop.first %}disabled{% endif %}>↑</button>
               <button type="button" class="small" data-move="{{ capi }}/move" data-delta="1" aria-label="Rank lower" {% if loop.index == live|length %}disabled{% endif %}>↓</button>
               <button type="button" class="small plain" data-patch="{{ capi }}" data-body='{"rejected": true}' title="Doesn't fit: keep it listed so it isn't suggested again">Reject</button>
@@ -127,6 +134,11 @@
           <button>Add price</button>
         </form>
         {% endif %}
+        <div class="inline-form add-cand">
+          <label class="grow">Search suppliers for <input class="wide" value="{{ l.search }}" data-api="{{ api }}" data-field="search" placeholder="{{ l.search_default }}" aria-label="Search terms"></label>
+          <button type="submit" form="search-{{ l.id }}" class="plain">Find alternatives now</button>
+        </div>
+        <form method="post" action="/lines/{{ l.id }}/search" id="search-{{ l.id }}" hidden></form>
         <form method="post" action="/lines/{{ l.id }}/candidates" class="inline-form add-cand">
           <label>MPN <input name="mpn"></label>
           <label>Maker <input name="manufacturer"></label>

@@ -97,23 +97,30 @@ def _cost(assign: dict[int, Option], suppliers: dict[int, dict]):
     return total, subtotals, ship, tariff
 
 
-def propose(conn, need_by: date | None = None, today: date | None = None) -> Proposal:
+def propose(conn, need_by: date | None = None, today: date | None = None,
+            include_suggested: bool = False) -> Proposal:
+    """The cheapest order. Suggested alternatives (found by spec search, not yet
+    accepted) count only with include_suggested."""
     today = today or date.today()
     suppliers = {s["id"]: s for s in offers_mod.list_suppliers(conn) if s["enabled"]}
     items = [i for i in store.demand(conn)["items"] if i["to_buy"] > 0]
     prop = Proposal(need_by=need_by, lines_total=len(items))
 
     cands: dict[int, list[dict]] = {}
-    for c in conn.execute("SELECT * FROM candidates WHERE NOT rejected ORDER BY line_id, rank, id"):
+    for c in conn.execute(
+        "SELECT * FROM candidates WHERE NOT rejected AND (NOT suggested OR ?)"
+        " ORDER BY line_id, suggested, rank, id", (include_suggested,)
+    ):
         cands.setdefault(c["line_id"], []).append(dict(c))
     all_offers = offers_mod.offers_by_candidate(conn)
 
     options: dict[int, list[Option]] = {}
     for item in items:
         line_cands = cands.get(item["line_id"], [])
-        top_id = line_cands[0]["id"] if line_cands else None
+        listed = [c for c in line_cands if not c["suggested"]]
+        top_id = listed[0]["id"] if listed else None
         if item["pinned"]:
-            line_cands = line_cands[:1]
+            line_cands = listed[:1]
         opts, slow = [], False
         for c in line_cands:
             for off in all_offers.get(c["id"], []):

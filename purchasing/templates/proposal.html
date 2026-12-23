@@ -2,6 +2,34 @@
 {% set nav = 'proposal' %}
 {% block title %}Order proposal · Purchasing dept{% endblock %}
 {% block content %}
+{% set altbox %}{% if alt %}
+<div class="suggest-box">
+  <h2>With suggested alternatives: ${{ '%.2f' % alt.total }}</h2>
+  <p class="hint">Supplier searches by spec turned up parts you haven't checked yet. If you accept the {{ swaps|length }} below, the order would cost ${{ '%.2f' % alt.total }}{% if alt.lines_priced > prop.lines_priced %} and price {{ alt.lines_priced - prop.lines_priced }} more line{{ 's' if alt.lines_priced - prop.lines_priced != 1 }} ({{ alt.lines_priced }} of {{ alt.lines_total }}){% elif prop.total > alt.total %}, ${{ '%.2f' % (prop.total - alt.total) }} less{% endif %}. Check each listing before you accept it.</p>
+  <table class="grid">
+    <thead><tr><th>For</th><th>Suggested part</th><th>At</th><th class="num">Qty</th><th class="num">Cost</th><th></th></tr></thead>
+    <tbody>
+    {% for r in swaps %}{% set o = r.option %}
+    <tr>
+      <td><a href="/?open={{ r.item.line_id }}#line-{{ r.item.line_id }}">{{ r.item.function }}</a> <span class="muted small">{{ r.item.project }}</span></td>
+      <td>{% if o.offer.url %}<a href="{{ o.offer.url }}" target="_blank" rel="noopener">{{ o.candidate.mpn or o.candidate.description }}</a>{% else %}{{ o.candidate.mpn or o.candidate.description }}{% endif %}
+        {% if o.candidate.mpn and o.candidate.description %}<div class="muted small">{{ o.candidate.description }}</div>{% endif %}
+        {% if o.candidate.notes %}<div class="muted small">{{ o.candidate.notes }}</div>{% endif %}
+        {% if o.high_risk %}<span class="tag risk">high risk</span>{% endif %}</td>
+      <td>{{ alt_suppliers[o.supplier_id] }}</td>
+      <td class="num">{{ o.qty }}</td>
+      <td class="num">${{ '%.2f' % o.cost }}</td>
+      <td class="actions nowrap">
+        <button type="button" class="small" data-patch="/api/candidates/{{ o.candidate.id }}" data-body='{"suggested": false}'>Accept</button>
+        <button type="button" class="small plain" data-patch="/api/candidates/{{ o.candidate.id }}" data-body='{"rejected": true}'>Reject</button>
+      </td>
+    </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% endif %}
+{% endset %}
 <h1>Order proposal</h1>
 {% if not building %}
 <p class="muted">No variant is marked Build, so there's nothing to buy. Tick Build on a variant on its <a href="/projects">project page</a>.</p>
@@ -20,6 +48,8 @@
   <div class="muted">parts ${{ '%.2f' % prop.parts }} · shipping ${{ '%.2f' % prop.shipping }}{% if prop.tariff %} · tariff ${{ '%.2f' % prop.tariff }}{% endif %} · {{ prop.carts|length }} order{{ 's' if prop.carts|length != 1 }} · {{ prop.lines_priced }} of {{ prop.lines_total }} lines priced</div>
   {% if prop.runner_up %}<div class="muted">Next best: {{ prop.runner_up.suppliers|join(' + ') }} at ${{ '%.2f' % prop.runner_up.total }} (${{ '%.2f' % prop.runner_up.gap }} more).</div>{% endif %}
 </div>
+
+{{ altbox }}
 
 {% for cart in prop.carts %}
 <h2>{{ cart.supplier.name }} <span class="muted small">${{ '%.2f' % cart.subtotal }} + ${{ '%.2f' % cart.shipping }} shipping{% if cart.tariff %} + ${{ '%.2f' % cart.tariff }} tariff{% endif %}</span>
@@ -52,6 +82,7 @@
 {% endfor %}
 {% else %}
 <p class="muted">No prices yet for any line that needs buying.</p>
+{{ altbox }}
 {% endif %}
 
 {% if prop.too_slow %}
@@ -73,4 +104,9 @@ Queued {{ jobs.counts.queued + jobs.counts.running }}, done {{ jobs.counts.done 
 </p>
 {% if jobs.recent_errors %}<details><summary class="muted">Recent failures</summary><ul class="muted small">{% for e in jobs.recent_errors %}<li>{{ e.supplier }} · {{ e.mpn or e.description }}: {{ e.error }}</li>{% endfor %}</ul></details>{% endif %}
 <form method="post" action="/prices/refresh"><button class="plain">Look up all prices again now</button></form>
+
+<h2>Searches for alternatives</h2>
+<p class="muted">Once a week the worker searches each supplier for every line's spec and suggests parts that fit. {{ searches.pending_suggestions }} suggestion{{ 's' if searches.pending_suggestions != 1 }} waiting. Queued {{ searches.counts.queued + searches.counts.running }}, done {{ searches.counts.done }}, failed {{ searches.counts.error }}.</p>
+{% if searches.recent_errors %}<details><summary class="muted">Recent failures</summary><ul class="muted small">{% for e in searches.recent_errors %}<li>{{ e.supplier }} · {{ e.function }}: {{ e.error }}</li>{% endfor %}</ul></details>{% endif %}
+<form method="post" action="/searches/refresh"><button class="plain">Search for alternatives again now</button></form>
 {% endblock %}
