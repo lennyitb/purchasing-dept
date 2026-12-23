@@ -15,7 +15,18 @@ _EACH = re.compile(r"^\$([\d,]+(?:\.\d+)?) each, ≥ (\d+) pieces?$")
 _PACK = re.compile(r"(?<![\d/])(\d{1,5})\s*(?:pcs|pc|pieces|piece|psc)\b", re.I)
 _MULTI_PACK = re.compile(r"\d+\s*/\s*\d+\s*(?:pcs|pc|pieces)", re.I)
 _KIT = re.compile(r"\b(kit|assort\w*|\d+\s*values?|value)\b", re.I)
-_PARTNO = re.compile(r"\b(?:[A-Z]{1,5}\d{2,}|\d[A-Z]\d{3,})[A-Z0-9-]*\b")
+_SPLIT = re.compile(r"[\s,/()\[\]+]+")
+# Tokens that look like part numbers but are sizes, ratings or counts.
+_NOT_PART = re.compile(r"^\d+(?:\.\d+)?(?:PCS|PC|PIECES|A|V|W|MM|CM|MA|KV|VAC|VDC|K|M|G|MB|GB|UF|NF|PF|OHM|LOT)?$|^M\d+(?:X\d+)*$")
+
+
+def _part_tokens(title: str) -> set[str]:
+    out = set()
+    for t in _SPLIT.split(title.upper().replace("\u2011", "-")):
+        n = norm(t)
+        if len(n) >= 4 and re.search(r"[A-Z]", n) and re.search(r"\d", n) and not _NOT_PART.match(n):
+            out.add(n)
+    return out
 _DELIVERY = re.compile(r"Delivery:\s*(?:\w+\.?\s+\d+\s*-\s*)?(\w+)\.?\s+(\d+)")
 _MONTHS = {m: i for i, m in enumerate(
     ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"], 1)}
@@ -60,12 +71,16 @@ def parse(raw, candidate: dict, line: dict, today: date | None = None) -> list[d
         price = prices[0]
         notes = []
         if mpn:
-            if mpn not in norm(title):
+            tokens = _part_tokens(title)
+            if mpn in tokens:
+                match = "exact"
+            elif any(t.startswith(mpn) for t in tokens):
+                match = "review"
+                notes.append("A longer part number (a variant of this part): check it.")
+            else:
                 continue
-            match = "exact"
-            others = {norm(t) for t in _PARTNO.findall(title.upper())} - {mpn}
-            others = {t for t in others if mpn not in t and t not in mpn}
-            if len(others) >= 2:
+            others = {t for t in tokens if not t.startswith(mpn) and not mpn.startswith(t)}
+            if match == "exact" and len(others) >= 2:
                 match = "likely"
                 notes.append(f"The listing covers several parts: choose {candidate['mpn']} when ordering.")
         else:
