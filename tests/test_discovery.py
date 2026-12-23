@@ -14,7 +14,7 @@ def test_fits_checks_values():
     cap = {"spec": "Aluminum electrolytic, 470 uF ±20%, 16 V or more, THT"}
     assert discovery.fits(cap, "470uF 25V ±20% Radial")[0]
     assert not discovery.fits(cap, "470uF 10V Radial")[0]
-    assert not discovery.fits(cap, "220uF 25V Radial")[0]
+    assert not discovery.fits(cap, "220uF 25V Aluminum Electrolytic Through Hole")[0]
     assert not discovery.fits(cap, "470uF 25V SMD,D8xL10mm")[0]
     ok, notes = discovery.fits(cap, "Electrolytic capacitor 470uF")
     assert ok and notes == ["Doesn't state its voltage."]
@@ -46,10 +46,10 @@ def _lcsc_raw(*parts):
 
 def test_search_suggests_fitting_parts_and_proposal_counts_them_only_if_asked(conn):
     lid, sup = _line(conn)
-    raw = _lcsc_raw(("C1", "A470", "470uF 25V Radial", 0.05),
-                    ("C2", "B470", "470uF 35V Radial", 0.03),
-                    ("C3", "C220", "220uF 25V Radial", 0.01),       # wrong value
-                    ("C4", "D470", "470uF 25V SMD", 0.01))          # surface mount
+    raw = _lcsc_raw(("C1", "A470", "470uF 25V Aluminum Electrolytic Through Hole", 0.05),
+                    ("C2", "B470", "470uF 35V Aluminum Electrolytic Through Hole", 0.03),
+                    ("C3", "C220", "220uF 25V Aluminum Electrolytic Through Hole", 0.01),       # wrong value
+                    ("C4", "D470", "470uF 25V Aluminum Electrolytic SMD", 0.01))          # surface mount
     job = {"line_id": lid, "supplier_id": sup["LCSC"]["id"]}
     added, query = discovery.run_job(conn, job, lambda recipe, q: raw)
     assert added == 2 and "470 uF" in query
@@ -59,7 +59,7 @@ def test_search_suggests_fitting_parts_and_proposal_counts_them_only_if_asked(co
 
     # Not used until accepted; the "with suggestions" proposal shows the gain.
     assert pricing.propose(conn).lines_priced == 0
-    alt = pricing.propose(conn, include_suggested=True)
+    alt = pricing.propose(conn, include_others=True)
     assert alt.lines_priced == 1
     assert alt.carts[0]["rows"][0]["option"].candidate["mpn"] == "B470"
 
@@ -76,15 +76,15 @@ def test_search_suggests_fitting_parts_and_proposal_counts_them_only_if_asked(co
 def test_stale_suggestions_are_replaced(conn):
     lid, sup = _line(conn)
     job = {"line_id": lid, "supplier_id": sup["LCSC"]["id"]}
-    discovery.run_job(conn, job, lambda r, q: _lcsc_raw(("C1", "A470", "470uF 25V", 0.05)))
-    discovery.run_job(conn, job, lambda r, q: _lcsc_raw(("C2", "B470", "470uF 25V", 0.04)))
+    discovery.run_job(conn, job, lambda r, q: _lcsc_raw(("C1", "A470", "470uF 25V Aluminum Electrolytic", 0.05)))
+    discovery.run_job(conn, job, lambda r, q: _lcsc_raw(("C2", "B470", "470uF 25V Aluminum Electrolytic", 0.04)))
     assert [c["mpn"] for c in store.list_candidates(conn, lid)] == ["B470"]
 
 
 def test_aliexpress_discover_and_worker_skips_listings_without_mpn(conn):
     lid, sup = _line(conn)
     raw = [{"href": "https://www.aliexpress.us/item/123.html",
-            "text": "50PCS 470uF 25V electrolytic capacitor 8x12mm\n$1.50\nDelivery: Jan 5"}]
+            "text": "50PCS 470uF 25V aluminum electrolytic capacitor 8x12mm\n$1.50\nDelivery: Jan 5"}]
     found = aliexpress.discover(raw, {})
     assert found[0]["match"] == "likely" and found[0]["moq"] == 50 and found[0]["mpn"] == ""
     job = {"line_id": lid, "supplier_id": sup["AliExpress"]["id"]}
@@ -115,13 +115,55 @@ def test_parts_and_proposal_pages_show_suggestions(client):
     conn = client.app.state.conn
     sup = {s["name"]: s for s in offers.list_suppliers(conn)}
     discovery.store_suggestions(conn, store.get_line(conn, lid), sup["LCSC"],
-                                lcsc.discover(_lcsc_raw(("C1", "A470", "470uF 25V", 0.05)), {}), 1)
+                                lcsc.discover(_lcsc_raw(("C1", "A470", "470uF 25V Aluminum Electrolytic", 0.05)), {}), 1)
     page = client.get("/").text
     assert "1 suggested" in page and "470uF 16V" in page
     page = client.get("/proposal").text
-    assert "With suggested alternatives" in page and "A470" in page
+    assert "Other options" in page and "A470" in page
     data = client.get("/api/proposal").json()
-    cid = data["with_suggestions"]["suggestions"][0]["candidate_id"]
+    cid = data["other_options"]["suggestions"][0]["candidate_id"]
     assert client.patch(f"/api/candidates/{cid}", json={"suggested": False}).status_code < 300
     assert client.get("/api/proposal").json()["lines_priced"] == 1
     assert client.post(f"/api/lines/{lid}/search").json()["query"] == "470uF 16V"
+
+
+def test_pick_and_interchange_rules(conn):
+    pid = store.create_project(conn, "Clock")
+    v = store.create_variant(conn, pid, "v", building=True)
+    lid = store.create_line(conn, pid, {"function": "rect", "qty": 4, "mpn": "1N4004"}, [v])
+    line = store.get_line(conn, lid)
+    pick = line["picked_candidate_id"]
+    assert pick and store.get_candidate(conn, pick)["mpn"] == "1N4004"
+    unjudged = store.create_candidate(conn, lid, {"mpn": "1N4007"})
+    board = store.create_candidate(conn, lid, {"mpn": "MB4S"})
+    store.update_candidate(conn, board, {"interchange": "board", "interchange_note": "one bridge for four diodes"})
+    assert store.get_candidate(conn, board)["interchange_vs"] == pick
+    ids = {s["name"]: s["id"] for s in offers.list_suppliers(conn)}
+    offers.create_offer(conn, pick, ids["Digi-Key"], {"price_breaks": [[1, 0.30]]})
+    offers.create_offer(conn, unjudged, ids["Digi-Key"], {"price_breaks": [[1, 0.20]]})
+    offers.create_offer(conn, board, ids["Digi-Key"], {"price_breaks": [[1, 0.10]]})
+    # Unjudged accepted swaps count, flagged; board changes are shown apart.
+    o = pricing.propose(conn).carts[0]["rows"][0]["option"]
+    assert o.candidate["mpn"] == "1N4007" and o.swap and o.unjudged
+    o = pricing.propose(conn, include_others=True).carts[0]["rows"][0]["option"]
+    assert o.candidate["mpn"] == "MB4S" and o.level == "board"
+    # Judged drop-in: no longer flagged. Pinned: only the pick.
+    store.update_candidate(conn, unjudged, {"interchange": "drop-in"})
+    assert not pricing.propose(conn).carts[0]["rows"][0]["option"].unjudged
+    store.update_line(conn, lid, {"pinned": True})
+    assert pricing.propose(conn).carts[0]["rows"][0]["option"].candidate["mpn"] == "1N4004"
+    store.update_line(conn, lid, {"pinned": False})
+    # A new pick makes earlier judgments out of date: the drop-in is unjudged again.
+    store.update_line(conn, lid, {"picked_candidate_id": board, "picked_by": "test"})
+    assert pricing.level(store.get_candidate(conn, unjudged), board) == ""
+    import pytest
+    with pytest.raises(store.NotFound):
+        store.update_line(conn, lid, {"picked_candidate_id": 99999})
+    store.delete_candidate(conn, board)
+    assert store.get_line(conn, lid)["picked_candidate_id"] is None
+
+
+def test_relevance_drops_fuzzy_hits():
+    assert discovery.relevant("M3 x 16 pan head steel stainless", "M3x16 Pan Head Phillips Screw")
+    assert not discovery.relevant("M3 x 16 pan head steel stainless", "100uF 16V Tantalum Capacitors")
+    assert discovery.relevant("Octal buffer TTL-level inputs at 5 V DIP-20", "Buffer Driver 8 Bit Octal DIP-20")

@@ -109,3 +109,7 @@ form.add-offer { margin-top: 10px; }
 .tag.sugg { background: #fff3c4; color: #6b5200; }
 tr.suggested td { background: #fffbea; }
 .suggest-box { border: 1px solid #e6d27a; background: #fffbea; border-radius: 6px; padding: 0.5rem 1rem 1rem; margin: 1rem 0; }
+.tag.pick { background: #d8f0dc; color: #145a24; font-weight: 600; }
+.tag.undecided, .tag.stale { background: #f1e3ff; color: #5a2a85; }
+.tag.lv-small { background: #e4efff; color: #1d4580; }
+.tag.lv-board, .tag.lv-redesign { background: #ffe4dc; color: #8a2f12; }

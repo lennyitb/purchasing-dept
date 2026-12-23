@@ -114,7 +114,7 @@ def test_candidate_api_and_page(client, alarm_clock):
     assert client.get(f"/api/lines/{line['id']}/candidates").json()[0]["mpn"] == "V-15-1A5"
     assert client.patch(f"/api/candidates/{cid}", json={"rejected": True}).json()["rejected"] == 1
     page = client.get("/").text
-    assert "V-15-1A5" in page and "Parts that fit" in page
+    assert "V-15-1A5" in page and "Picked part" in page
     assert "Show Alarm clock" in client.get(f"/projects/{pid}").text
     r = client.post(f"/lines/{line['id']}/candidates", data={"description": "generic V3 switch"},
                     follow_redirects=False)

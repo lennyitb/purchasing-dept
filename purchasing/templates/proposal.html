@@ -4,8 +4,8 @@
 {% block content %}
 {% set altbox %}{% if alt %}
 <div class="suggest-box">
-  <h2>With suggested alternatives: ${{ '%.2f' % alt.total }}</h2>
-  <p class="hint">Supplier searches by spec turned up parts you haven't checked yet. If you accept the {{ swaps|length }} below, the order would cost ${{ '%.2f' % alt.total }}{% if alt.lines_priced > prop.lines_priced %} and price {{ alt.lines_priced - prop.lines_priced }} more line{{ 's' if alt.lines_priced - prop.lines_priced != 1 }} ({{ alt.lines_priced }} of {{ alt.lines_total }}){% elif prop.total > alt.total %}, ${{ '%.2f' % (prop.total - alt.total) }} less{% endif %}. Check each listing before you accept it.</p>
+  <h2>Other options: ${{ '%.2f' % alt.total }}</h2>
+  <p class="hint">These parts aren't used above: suggestions from supplier searches that nobody has checked, and swaps that change the design. With the {{ swaps|length }} below, the order would cost ${{ '%.2f' % alt.total }}{% if alt.lines_priced > prop.lines_priced %} and price {{ alt.lines_priced - prop.lines_priced }} more line{{ 's' if alt.lines_priced - prop.lines_priced != 1 }} ({{ alt.lines_priced }} of {{ alt.lines_total }}){% elif prop.total > alt.total %}, ${{ '%.2f' % (prop.total - alt.total) }} less{% endif %}. Check each listing before you accept it; a design change needs the design updated first.</p>
   <table class="grid">
     <thead><tr><th>For</th><th>Suggested part</th><th>At</th><th class="num">Qty</th><th class="num">Cost</th><th></th></tr></thead>
     <tbody>
@@ -15,13 +15,15 @@
       <td>{% if o.offer.url %}<a href="{{ o.offer.url }}" target="_blank" rel="noopener">{{ o.candidate.mpn or o.candidate.description }}</a>{% else %}{{ o.candidate.mpn or o.candidate.description }}{% endif %}
         {% if o.candidate.mpn and o.candidate.description %}<div class="muted small">{{ o.candidate.description }}</div>{% endif %}
         {% if o.candidate.notes %}<div class="muted small">{{ o.candidate.notes }}</div>{% endif %}
+        {% if o.candidate.suggested %}<span class="tag sugg">suggested</span>{% endif %}
+        {% if o.level in ('small', 'board', 'redesign') %}<span class="tag lv-{{ o.level }}">{{ {'small':'small change','board':'board change','redesign':'redesign'}[o.level] }}</span>{% endif %}
         {% if o.high_risk %}<span class="tag risk">high risk</span>{% endif %}</td>
       <td>{{ alt_suppliers[o.supplier_id] }}</td>
       <td class="num">{{ o.qty }}</td>
       <td class="num">${{ '%.2f' % o.cost }}</td>
       <td class="actions nowrap">
-        <button type="button" class="small" data-patch="/api/candidates/{{ o.candidate.id }}" data-body='{"suggested": false}'>Accept</button>
-        <button type="button" class="small plain" data-patch="/api/candidates/{{ o.candidate.id }}" data-body='{"rejected": true}'>Reject</button>
+        {% if o.candidate.suggested %}<button type="button" class="small" data-patch="/api/candidates/{{ o.candidate.id }}" data-body='{"suggested": false}'>Accept</button>
+        <button type="button" class="small plain" data-patch="/api/candidates/{{ o.candidate.id }}" data-body='{"rejected": true}'>Reject</button>{% endif %}
       </td>
     </tr>
     {% endfor %}
@@ -64,7 +66,8 @@
     <td><a href="/?open={{ r.item.line_id }}#line-{{ r.item.line_id }}">{{ r.item.function }}</a></td>
     <td>
       {% if o.offer.url %}<a href="{{ o.offer.url }}" target="_blank" rel="noopener">{{ o.candidate.mpn or o.candidate.description }}</a>{% else %}{{ o.candidate.mpn or o.candidate.description }}{% endif %}
-      {% if o.swap %}<span class="tag swap" title="Not your top pick ({{ r.item.mpn or 'first choice' }})">swap</span>{% endif %}
+      {% if o.swap %}<span class="tag swap" title="Not the part picked for the design ({{ r.item.mpn or 'none picked' }})">swap{{ ': drop-in' if o.level == 'drop-in' }}</span>{% endif %}
+      {% if o.unjudged %}<span class="tag stale" title="Nobody has judged whether this swaps in cleanly for the picked part">not judged</span>{% endif %}
       {% if o.high_risk %}<span class="tag risk" title="{{ cart.supplier.name }} is high risk for {{ r.item.category }}">high risk</span>{% endif %}
       {% if o.offer.match == 'likely' %}<span class="tag" title="{{ o.offer.match_note }}">pick in listing</span>{% endif %}
       {% if o.offer.match_note %}<div class="muted small">{{ o.offer.match_note }}</div>{% endif %}

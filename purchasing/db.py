@@ -183,6 +183,25 @@ MIGRATIONS: list[str] = [
         finished_at   TEXT
     );
     CREATE INDEX search_jobs_status ON search_jobs(status, id);
+
+    -- The part picked for the design right now (NULL = undecided), and how
+    -- hard each alternative is to swap in for it.
+    ALTER TABLE lines ADD COLUMN picked_candidate_id INTEGER REFERENCES candidates(id) ON DELETE SET NULL;
+    ALTER TABLE lines ADD COLUMN picked_reason TEXT NOT NULL DEFAULT '';
+    ALTER TABLE lines ADD COLUMN picked_by TEXT NOT NULL DEFAULT '';
+    ALTER TABLE lines ADD COLUMN picked_at TEXT;
+    ALTER TABLE candidates ADD COLUMN interchange TEXT NOT NULL DEFAULT ''
+        CHECK (interchange IN ('', 'drop-in', 'small', 'board', 'redesign'));
+    ALTER TABLE candidates ADD COLUMN interchange_note TEXT NOT NULL DEFAULT '';
+    ALTER TABLE candidates ADD COLUMN interchange_url TEXT NOT NULL DEFAULT '';
+    ALTER TABLE candidates ADD COLUMN interchange_vs INTEGER;
+    UPDATE lines SET picked_candidate_id = (
+        SELECT c.id FROM candidates c WHERE c.line_id = lines.id AND NOT c.rejected
+         ORDER BY c.rank, c.id LIMIT 1)
+     WHERE (SELECT c.source FROM candidates c WHERE c.line_id = lines.id AND NOT c.rejected
+             ORDER BY c.rank, c.id LIMIT 1) = 'bom';
+    UPDATE lines SET picked_by = 'BOM import', picked_at = CURRENT_TIMESTAMP
+     WHERE picked_candidate_id IS NOT NULL;
     """,
 ]
 

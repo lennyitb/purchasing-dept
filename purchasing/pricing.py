@@ -69,7 +69,9 @@ class Option:
     cost: float
     ship_days: int
     high_risk: bool
-    swap: bool  # not the line's top-ranked candidate
+    swap: bool  # not the part picked for the design
+    level: str = ""  # interchange vs the pick ('' = not judged, or judged against an older pick)
+    unjudged: bool = False  # a swap nobody has judged yet
 
 
 @dataclass
@@ -97,10 +99,26 @@ def _cost(assign: dict[int, Option], suppliers: dict[int, dict]):
     return total, subtotals, ship, tariff
 
 
+def level(c: dict, pick: int | None) -> str:
+    """A candidate's interchange level, '' when not judged against the current pick."""
+    if pick is not None and c["id"] == pick:
+        return "drop-in"
+    return c["interchange"] if c["interchange"] and c["interchange_vs"] == pick else ""
+
+
+def usable(c: dict, pick: int | None) -> bool:
+    """May the proposal use this candidate without asking? The pick, drop-ins,
+    and accepted ones nobody has judged yet (flagged), so proposals don't
+    shrink when judging starts. Suggestions, and swaps that change the design
+    (small, board, redesign), are shown apart."""
+    lv = level(c, pick)
+    return lv == "drop-in" or (lv == "" and not c["suggested"])
+
+
 def propose(conn, need_by: date | None = None, today: date | None = None,
-            include_suggested: bool = False) -> Proposal:
-    """The cheapest order. Suggested alternatives (found by spec search, not yet
-    accepted) count only with include_suggested."""
+            include_others: bool = False) -> Proposal:
+    """The cheapest order. With include_others, every live candidate counts:
+    suggestions and swaps that change the design too."""
     today = today or date.today()
     suppliers = {s["id"]: s for s in offers_mod.list_suppliers(conn) if s["enabled"]}
     items = [i for i in store.demand(conn)["items"] if i["to_buy"] > 0]
@@ -108,8 +126,7 @@ def propose(conn, need_by: date | None = None, today: date | None = None,
 
     cands: dict[int, list[dict]] = {}
     for c in conn.execute(
-        "SELECT * FROM candidates WHERE NOT rejected AND (NOT suggested OR ?)"
-        " ORDER BY line_id, suggested, rank, id", (include_suggested,)
+        "SELECT * FROM candidates WHERE NOT rejected ORDER BY line_id, suggested, rank, id"
     ):
         cands.setdefault(c["line_id"], []).append(dict(c))
     all_offers = offers_mod.offers_by_candidate(conn)
@@ -117,10 +134,13 @@ def propose(conn, need_by: date | None = None, today: date | None = None,
     options: dict[int, list[Option]] = {}
     for item in items:
         line_cands = cands.get(item["line_id"], [])
+        pick = item["picked_candidate_id"]
         listed = [c for c in line_cands if not c["suggested"]]
-        top_id = listed[0]["id"] if listed else None
+        top_id = pick if pick is not None else (listed[0]["id"] if listed else None)
         if item["pinned"]:
-            line_cands = listed[:1]
+            line_cands = [c for c in listed if c["id"] == top_id]
+        elif not include_others:
+            line_cands = [c for c in line_cands if usable(c, pick)]
         opts, slow = [], False
         for c in line_cands:
             for off in all_offers.get(c["id"], []):
@@ -134,8 +154,10 @@ def propose(conn, need_by: date | None = None, today: date | None = None,
                 b = buy(off, item["to_buy"])
                 if not b:
                     continue
+                lv = level(c, pick)
                 opts.append(Option(item["line_id"], sup["id"], c, off, b[0], b[1], b[2], days,
-                                   offers_mod.high_risk(sup, item["category"]), c["id"] != top_id))
+                                   offers_mod.high_risk(sup, item["category"]), c["id"] != top_id,
+                                   lv, c["id"] != top_id and lv == ""))
         if opts:
             options[item["line_id"]] = opts
         elif slow:

@@ -36,6 +36,8 @@ def fetch(page, query: str):
     slug = re.sub(r"\s+", "-", query.strip())
     page.goto(SEARCH.format(slug), wait_until="domcontentloaded", timeout=45000)
     page.wait_for_timeout(4000)
+    if "punish" in page.url or "_____tmd_____" in page.url:
+        raise RuntimeError("AliExpress showed its bot check (slider captcha) instead of results")
     return page.eval_on_selector_all(
         'a[href*="/item/"]',
         'els => els.slice(0, 20).map(a => ({href: a.href.split("?")[0], text: a.innerText}))',

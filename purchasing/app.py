@@ -59,6 +59,10 @@ class CandidatePatch(BaseModel):
     source: str | None = None
     rejected: bool | None = None
     suggested: bool | None = None
+    interchange: Literal["", "drop-in", "small", "board", "redesign"] | None = None
+    interchange_note: str | None = None
+    interchange_url: str | None = None
+    interchange_vs: int | None = None
 
 
 class OrderIn(BaseModel):
@@ -94,6 +98,9 @@ class LinePatch(BaseModel):
     footprint_free: bool | None = None
     position: int | None = None
     search: str | None = None
+    picked_candidate_id: int | None = None
+    picked_reason: str | None = None
+    picked_by: str | None = None
 
 class VariantIn(BaseModel):
     name: str
@@ -370,10 +377,21 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     def parts_page(request: Request, conn=Depends(get_conn)):
         lines = store.all_lines(conn)
         by_cand = offers.offers_by_candidate(conn)
+        order = {lv: i for i, lv in enumerate(store.INTERCHANGE)}
         for line in lines:
             line["search_default"] = discovery.spec_query({**line, "search": ""})
+            pick = line["picked_candidate_id"]
             for c in line["candidates"]:
                 c["offers"] = by_cand.get(c["id"], [])
+                c["level"] = pricing.level(c, pick)
+                c["stale_level"] = bool(c["interchange"]) and c["id"] != pick and c["interchange_vs"] != pick
+                costs = [b[2] for o in c["offers"] if o["match"] != "rejected"
+                         if (b := pricing.buy(o, max(line["qty"] or 1, 1)))]
+                c["best_cost"] = min(costs) if costs else None
+            # The pick first, then by how easy the swap is, then by price.
+            line["candidates"].sort(key=lambda c: (
+                c["rejected"], c["id"] != pick, order[c["level"]],
+                c["best_cost"] if c["best_cost"] is not None else float("inf"), c["rank"]))
         return templates.TemplateResponse(
             request,
             "parts.html",
@@ -471,8 +489,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     def proposal_page(request: Request, need_by: str | None = None, conn=Depends(get_conn)):
         nb = parse_date(need_by)
         prop = pricing.propose(conn, nb)
-        alt = pricing.propose(conn, nb, include_suggested=True)
-        swaps = [r for c in alt.carts for r in c["rows"] if r["option"].candidate["suggested"]]
+        alt = pricing.propose(conn, nb, include_others=True)
+        swaps = [r for c in alt.carts for r in c["rows"]
+                 if not pricing.usable(r["option"].candidate, r["item"]["picked_candidate_id"])]
         return templates.TemplateResponse(request, "proposal.html", {
             "prop": prop,
             "alt": alt if swaps else None,
@@ -735,8 +754,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     @app.get("/api/proposal")
     def api_proposal(need_by: str | None = None, conn=Depends(get_conn)):
         p = pricing.propose(conn, parse_date(need_by))
-        alt = pricing.propose(conn, parse_date(need_by), include_suggested=True)
-        swaps = [r for c in alt.carts for r in c["rows"] if r["option"].candidate["suggested"]]
+        alt = pricing.propose(conn, parse_date(need_by), include_others=True)
+        swaps = [r for c in alt.carts for r in c["rows"]
+                 if not pricing.usable(r["option"].candidate, r["item"]["picked_candidate_id"])]
         return {
             "total": round(p.total, 2), "parts": round(p.parts, 2),
             "shipping": round(p.shipping, 2), "tariff": round(p.tariff, 2),
@@ -754,11 +774,12 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                     "unit": r["option"].unit, "cost": round(r["option"].cost, 2),
                     "url": r["option"].offer["url"], "high_risk": r["option"].high_risk,
                     "match": r["option"].offer["match"], "note": r["option"].offer["match_note"],
+                    "interchange": r["option"].level, "not_judged": r["option"].unjudged,
                 } for r in c["rows"]],
             } for c in p.carts],
             "unpriced": [{"project": i["project"], "function": i["function"]} for i in p.unpriced],
             "too_slow": [{"project": i["project"], "function": i["function"]} for i in p.too_slow],
-            "with_suggestions": {
+            "other_options": {
                 "total": round(alt.total, 2), "lines_priced": alt.lines_priced,
                 "suggestions": [{
                     "candidate_id": r["option"].candidate["id"],
@@ -767,6 +788,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                     "mpn": r["option"].candidate["mpn"],
                     "description": r["option"].candidate["description"],
                     "cost": round(r["option"].cost, 2), "url": r["option"].offer["url"],
+                    "suggested": bool(r["option"].candidate["suggested"]),
+                    "interchange": r["option"].level,
                 } for r in swaps],
             } if swaps else None,
         }

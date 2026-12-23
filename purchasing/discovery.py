@@ -116,6 +116,28 @@ def fits(line: dict, text: str) -> tuple[bool, list[str]]:
     return True, notes
 
 
+# ---------------------------------------------------------------- relevance
+
+_STOP = {"with", "for", "and", "the", "any", "body", "mounting", "inputs", "input", "out",
+         "long", "holes", "hole", "pitch", "level", "supply", "logic", "from", "into",
+         "free", "length", "type", "style", "steel", "stainless", "tht", "smd"}
+
+
+def _words(text: str) -> list[str]:
+    return [w for w in re.findall(r"[a-z]{3,}", text.lower()) if w not in _STOP]
+
+
+def relevant(query: str, text: str) -> bool:
+    """Supplier searches are fuzzy: a search for screws can return capacitors.
+    Keep a product only if its text has at least two of the query's words (or
+    the only one), compared on their first six letters."""
+    want = {w[:6] for w in _words(query)}
+    if not want:
+        return True
+    have = {w[:6] for w in _words(text)}
+    return len(want & have) >= min(2, len(want))
+
+
 # ---------------------------------------------------------------- suggestions
 
 
@@ -123,7 +145,8 @@ def _key(c: dict) -> str:
     return norm(c.get("mpn", "")) if c.get("mpn") else (c.get("url") or "")
 
 
-def store_suggestions(conn, line: dict, supplier: dict, found: list[dict], need: float) -> int:
+def store_suggestions(conn, line: dict, supplier: dict, found: list[dict], need: float,
+                      query: str = "") -> int:
     """Turn what a search found into suggested alternatives for the line.
     Listings that are already alternatives get their price refreshed; the rest
     that fit are suggested, cheapest first, up to MAX_PER_SUPPLIER. Earlier
@@ -149,7 +172,10 @@ def store_suggestions(conn, line: dict, supplier: dict, found: list[dict], need:
                 if cand["suggested"]:
                     kept.add(cand["id"])
             continue
-        ok, notes = fits(line, " ".join([f.get("title", ""), f.get("description", ""), f.get("package", "")]))
+        text = " ".join([f.get("title", ""), f.get("description", ""), f.get("package", "")])
+        if query and not relevant(query, text):
+            continue
+        ok, notes = fits(line, text)
         if not ok:
             continue
         got = buy(offer, max(need, 1))
@@ -250,7 +276,7 @@ def run_job(conn, job: dict, fetch: Callable[[str, str], object], today: date | 
         return 0, ""
     recipe = RECIPES[supplier["recipe"]]
     found = recipe.discover(fetch(supplier["recipe"], query), line, today)
-    return store_suggestions(conn, line, supplier, found, need_for(conn, line["id"])), query
+    return store_suggestions(conn, line, supplier, found, need_for(conn, line["id"]), query), query
 
 
 def summary(conn) -> dict:

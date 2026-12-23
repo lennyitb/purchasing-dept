@@ -16,6 +16,9 @@ LINE_FIELDS = (
     "footprint_free",
     "position",
     "search",
+    "picked_candidate_id",
+    "picked_reason",
+    "picked_by",
 )
 PROJECT_FIELDS = ("name", "notes", "source_url")
 VARIANT_FIELDS = ("name", "notes", "build_qty", "building", "position")
@@ -23,7 +26,15 @@ INVENTORY_FIELDS = ("description", "mpn", "qty", "location", "notes")
 CANDIDATE_FIELDS = (
     "mpn", "manufacturer", "description", "supplier_hint", "url", "notes", "source", "rejected",
     "suggested",
+    "interchange",
+    "interchange_note",
+    "interchange_url",
+    "interchange_vs",
 )
+# How hard an alternative is to swap in for the picked part. drop-in: no change;
+# small: same board, a value, setting or firmware changes; board: footprint,
+# pinout or part count changes; redesign: more than that; '': not judged.
+INTERCHANGE = ("drop-in", "small", "board", "redesign", "")
 STATUSES = ("order", "have", "skip")
 
 
@@ -150,7 +161,7 @@ def project_detail(conn, project_id: int) -> dict:
         cands[c["line_id"]].append(dict(c))
     for line in lines:
         line["candidates"] = cands[line["id"]]
-        top = next((c for c in line["candidates"] if not c["rejected"] and not c["suggested"]), None)
+        top = _top(line, line["candidates"])
         line["mpn"] = top["mpn"] if top else ""
         line["manufacturer"] = top["manufacturer"] if top else ""
         line["variant_ids"] = [
@@ -215,8 +226,16 @@ def create_line(conn, project_id: int, data: dict, variant_ids: Iterable[int] | 
                 "INSERT OR IGNORE INTO variant_lines (variant_id, line_id) VALUES (?, ?)",
                 (vid, line_id),
             )
-    for c in cands:
-        create_candidate(conn, line_id, c)
+    picked = None
+    for i, c in enumerate(cands):
+        cid = create_candidate(conn, line_id, c)
+        if c.get("picked") or (i == 0 and c.get("source") == "bom" and picked is None):
+            picked = cid
+    if picked:
+        with conn:
+            conn.execute(
+                "UPDATE lines SET picked_candidate_id = ?, picked_by = ?, picked_at = CURRENT_TIMESTAMP"
+                " WHERE id = ?", (picked, data.get("picked_by") or "BOM", line_id))
     return line_id
 
 
@@ -228,6 +247,16 @@ def get_line(conn, line_id: int) -> dict:
 
 
 def update_line(conn, line_id: int, data: dict) -> None:
+    data = dict(data)
+    if "picked_candidate_id" in data:
+        cid = data["picked_candidate_id"] or None
+        if cid is not None and get_candidate(conn, cid)["line_id"] != line_id:
+            raise ValueError(f"candidate {cid} isn't an alternative of line {line_id}")
+        data["picked_candidate_id"] = cid
+        with conn:
+            conn.execute("UPDATE lines SET picked_at = CURRENT_TIMESTAMP WHERE id = ?", (line_id,))
+            if cid is not None:  # a part that is picked is accepted, too
+                conn.execute("UPDATE candidates SET suggested = 0, rejected = 0 WHERE id = ?", (cid,))
     _update(conn, "lines", LINE_FIELDS, line_id, data)
 
 
@@ -377,7 +406,21 @@ def create_candidate(conn, line_id: int, data: dict, rank: int | None = None) ->
 
 
 def update_candidate(conn, cand_id: int, data: dict) -> None:
+    data = dict(data)
+    if "interchange" in data:
+        if data["interchange"] not in INTERCHANGE:
+            raise ValueError(f"interchange must be one of {INTERCHANGE}")
+        if "interchange_vs" not in data:
+            line = get_line(conn, get_candidate(conn, cand_id)["line_id"])
+            data["interchange_vs"] = line["picked_candidate_id"]
     _update(conn, "candidates", CANDIDATE_FIELDS, cand_id, data)
+
+
+def _top(line: dict, cands: list[dict]) -> dict | None:
+    """The picked part, or else the best-ranked accepted one."""
+    pick = line.get("picked_candidate_id")
+    live = [c for c in cands if not c["rejected"] and not c["suggested"]]
+    return next((c for c in live if c["id"] == pick), None) or (live[0] if live else None)
 
 
 def delete_candidate(conn, cand_id: int) -> None:
@@ -485,7 +528,7 @@ def demand(conn) -> dict:
         entry = merged.get(r["id"])
         if entry is None:
             line_cands = cands.get(r["id"], [])
-            top = line_cands[0] if line_cands else {}
+            top = _top(dict(r), line_cands) or {}
             entry = {
                 "line_id": r["id"],
                 "project_id": r["project_id"],
@@ -498,6 +541,7 @@ def demand(conn) -> dict:
                 "alternatives": len(line_cands) - 1 if line_cands else 0,
                 "candidate_mpns": [c["mpn"] for c in line_cands if c["mpn"]],
                 "pinned": bool(r["pinned"]),
+                "picked_candidate_id": r["picked_candidate_id"],
                 "variants": [],
                 "need": 0.0,
             }

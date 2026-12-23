@@ -49,7 +49,11 @@ def _offer(it) -> dict | None:
     if not prices or it.get("isForeignOnsale") is False:
         return None
     model = it.get("productModel") or ""
-    desc = it.get("productDescEn") or ""
+    # productDescEn is often empty; productIntroEn ("D Latch 2V~6V 8 14ns DIP-20
+    # Latches RoHS") and the catalog names say what the part is.
+    desc = " ".join(dict.fromkeys(x for x in (
+        it.get("productDescEn"), it.get("productIntroEn"), it.get("parentCatalogName"),
+        it.get("catalogName")) if x))
     return {
         "sku": it.get("productCode", ""),
         "title": " ".join(x for x in (it.get("brandNameEn"), model, desc) if x),
@@ -62,7 +66,8 @@ def _offer(it) -> dict | None:
         # what the part is, for a suggested alternative
         "mpn": model,
         "manufacturer": it.get("brandNameEn") or "",
-        "description": " ".join(x for x in (desc, it.get("encapStandard")) if x),
+        "description": desc if (it.get("encapStandard") or "") in desc
+                       else " ".join(x for x in (desc, it.get("encapStandard")) if x),
     }
 
 
