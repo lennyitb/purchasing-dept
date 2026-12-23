@@ -12,7 +12,8 @@ Format (see data/import/alarm-clock.json):
       "inventory": [{"description": "...", "mpn": "...", "qty": 10}]
     }
 
-`key` is only used inside the file to say which variants use a line.
+`key` names the line for good: variants refer to it here, and a design Claude
+can update the line by it later.
 Claude Docs BOMs are turned into this format once; after that the app's own
 database is the source of truth.
 """
@@ -51,7 +52,7 @@ def import_bom(conn, data: dict, replace: bool = False) -> int:
         key = line.get("key") or f"line{i}"
         if key in keys:
             raise ImportError_(f"duplicate line key {key!r}")
-        fields = {k: v for k, v in line.items() if k != "key"}
+        fields = {**line, "key": key}
         fields.setdefault("position", i)
         keys[key] = store.create_line(conn, project_id, fields)
         order.append(keys[key])

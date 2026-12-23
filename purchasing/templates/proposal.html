@@ -1,0 +1,136 @@
+{% extends "base.html" %}
+{% set nav = 'proposal' %}
+{% block title %}Order proposal · Purchasing dept{% endblock %}
+{% block content %}
+{% set altbox %}{% if alt %}
+<div class="suggest-box">
+  <h2>Other options: ${{ '%.2f' % alt.total }}</h2>
+  <p class="hint">These parts aren't used above: suggestions from supplier searches that nobody has checked, and swaps that change the design. With the {{ swaps|length }} below, the order would cost ${{ '%.2f' % alt.total }}{% if alt.lines_priced > prop.lines_priced %} and price {{ alt.lines_priced - prop.lines_priced }} more line{{ 's' if alt.lines_priced - prop.lines_priced != 1 }} ({{ alt.lines_priced }} of {{ alt.lines_total }}){% elif prop.total > alt.total %}, ${{ '%.2f' % (prop.total - alt.total) }} less{% endif %}. Check each listing before you accept it; a design change needs the design updated first.</p>
+  <table class="grid">
+    <thead><tr><th>For</th><th>Suggested part</th><th>At</th><th class="num">Qty</th><th class="num">Cost</th><th></th></tr></thead>
+    <tbody>
+    {% for r in swaps %}{% set o = r.option %}
+    <tr>
+      <td><a href="/?open={{ r.item.line_id }}#line-{{ r.item.line_id }}">{{ r.item.function }}</a> <span class="muted small">{{ r.item.project }}</span></td>
+      <td>{% if o.offer.url %}<a href="{{ o.offer.url }}" target="_blank" rel="noopener">{{ o.candidate.mpn or o.candidate.description }}</a>{% else %}{{ o.candidate.mpn or o.candidate.description }}{% endif %}
+        {% if o.candidate.mpn and o.candidate.description %}<div class="muted small">{{ o.candidate.description }}</div>{% endif %}
+        {% if o.candidate.notes %}<div class="muted small">{{ o.candidate.notes }}</div>{% endif %}
+        {% if o.candidate.suggested %}<span class="tag sugg">suggested</span>{% endif %}
+        {% if o.level in ('small', 'board', 'redesign') %}<span class="tag lv-{{ o.level }}">{{ {'small':'small change','board':'board change','redesign':'redesign'}[o.level] }}</span>{% endif %}
+        {% if o.high_risk %}<span class="tag risk">high risk</span>{% endif %}</td>
+      <td>{{ alt_suppliers[o.supplier_id] }}</td>
+      <td class="num">{{ o.qty }}</td>
+      <td class="num">${{ '%.2f' % o.cost }}</td>
+      <td class="actions nowrap">
+        {% if o.candidate.suggested %}<button type="button" class="small" data-patch="/api/candidates/{{ o.candidate.id }}" data-body='{"suggested": false}'>Accept</button>
+        <button type="button" class="small plain" data-patch="/api/candidates/{{ o.candidate.id }}" data-body='{"rejected": true}'>Reject</button>{% endif %}
+      </td>
+    </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% endif %}
+{% endset %}
+<h1>Order proposal</h1>
+{% if not building %}
+<p class="muted">No variant is marked Build, so there's nothing to buy. Tick Build on a variant on its <a href="/projects">project page</a>.</p>
+{% else %}
+<form method="get" action="/proposal" class="inline-form">
+  <label>Need it by <input type="date" name="need_by" value="{{ need_by }}"></label>
+  <button>Update</button>
+  {% if need_by %}<a href="/proposal">clear date</a>{% endif %}
+</form>
+<p class="hint">The cheapest mix of parts and suppliers for every variant marked Build, shipping and tariff included. It uses the picks, drop-in alternatives and alternative designs that are ready; swaps are marked. Building:
+{% for b in building %}<a class="tag build" href="/projects/{{ b.project_id }}">{{ b.project }} · {{ b.name }} × {{ b.build_qty }}</a> {% endfor %}</p>
+
+{% if prop.carts %}
+<div class="totals">
+  <div><span class="big">${{ '%.2f' % prop.total }}</span> total</div>
+  <div class="muted">parts ${{ '%.2f' % prop.parts }} · shipping ${{ '%.2f' % prop.shipping }}{% if prop.tariff %} · tariff ${{ '%.2f' % prop.tariff }}{% endif %} · {{ prop.carts|length }} order{{ 's' if prop.carts|length != 1 }} · {{ prop.lines_priced }} of {{ prop.lines_total }} lines priced</div>
+  {% if prop.designs %}<div>Uses {% for d in prop.designs %}<a href="/projects/{{ d.project_id }}#designs">{{ d.name }}</a>{{ ', ' if not loop.last }}{% endfor %}, which saves ${{ '%.2f' % prop.design_saving }}.</div>{% endif %}
+  {% if prop.runner_up %}<div class="muted">Next best: {{ prop.runner_up.suppliers|join(' + ') }} at ${{ '%.2f' % prop.runner_up.total }} (${{ '%.2f' % prop.runner_up.gap }} more).</div>{% endif %}
+</div>
+
+{% if worth %}
+<h2>Worth designing in</h2>
+<p class="hint">Cheaper parts that need design work first, with what each would save on this order.</p>
+<table class="grid"><thead><tr><th>For</th><th>Part</th><th>Effort</th><th>What changes</th><th class="num">Saves</th><th></th></tr></thead><tbody>
+{% for s in worth %}<tr>
+  <td><a href="/?open={{ s.item.line_id }}#line-{{ s.item.line_id }}">{{ s.item.function }}</a> <span class="muted small">{{ s.item.project }}</span></td>
+  <td>{{ s.candidate.mpn or s.candidate.description }}</td>
+  <td class="nowrap"><span class="tag lv-{{ s.effort }}">{{ {'small':'small change','board':'board change','redesign':'redesign'}[s.effort] }}</span></td>
+  <td class="muted small">{{ s.candidate.interchange_note }}</td>
+  <td class="num">{% if s.saving is none %}<span class="muted small">pick has no price</span>{% else %}<b>${{ '%.2f' % s.saving }}</b>{% endif %}</td>
+  <td class="actions"><form method="post" action="/designs/want"><input type="hidden" name="candidate_id" value="{{ s.candidate.id }}"><button class="small" title="Tells the design project to go ahead">Design it in</button></form></td>
+</tr>{% endfor %}</tbody></table>
+{% endif %}
+
+{{ altbox }}
+
+{% for cart in prop.carts %}
+<h2>{{ cart.supplier.name }} <span class="muted small">${{ '%.2f' % cart.subtotal }} + ${{ '%.2f' % cart.shipping }} shipping{% if cart.tariff %} + ${{ '%.2f' % cart.tariff }} tariff{% endif %}</span>
+{% if cart.high_risk %}<span class="tag risk">{{ cart.high_risk }} high risk</span>{% endif %}</h2>
+{% if cart.hint %}<p class="hint">💡 {{ cart.hint }}</p>{% endif %}
+<table class="grid">
+  <thead><tr><th>Project</th><th>For</th><th>Buy</th><th class="num">Need</th><th class="num">Qty</th><th class="num">Each</th><th class="num">Cost</th><th>Ships</th><th></th></tr></thead>
+  <tbody>
+  {% for r in cart.rows %}{% set o = r.option %}
+  <tr>
+    <td class="nowrap">{{ r.item.project }}</td>
+    <td><a href="/?open={{ r.item.line_id }}#line-{{ r.item.line_id }}">{{ r.item.function }}</a></td>
+    <td>
+      {% if o.offer.url %}<a href="{{ o.offer.url }}" target="_blank" rel="noopener">{{ o.candidate.mpn or o.candidate.description }}</a>{% else %}{{ o.candidate.mpn or o.candidate.description }}{% endif %}
+      {% if o.swap %}<span class="tag swap" title="Not the part picked for the design ({{ r.item.mpn or 'none picked' }})">swap{{ ': drop-in' if o.level == 'drop-in' }}</span>{% endif %}
+      {% if r.item.design %}<span class="tag swap">{{ r.item.design }}</span>{% endif %}
+      {% if o.unjudged %}<span class="tag stale" title="Nobody has judged whether this swaps in cleanly for the picked part">not judged</span>{% endif %}
+      {% if o.high_risk %}<span class="tag risk" title="{{ cart.supplier.name }} is high risk for {{ r.item.category }}">high risk</span>{% endif %}
+      {% if o.offer.match == 'likely' %}<span class="tag" title="{{ o.offer.match_note }}">pick in listing</span>{% endif %}
+      {% if o.offer.match_note %}<div class="muted small">{{ o.offer.match_note }}</div>{% endif %}
+    </td>
+    <td class="num">{{ '%g' % r.item.to_buy }}</td>
+    <td class="num">{{ o.qty }}</td>
+    <td class="num">${{ '%.4f' % o.unit if o.unit < 1 else '%.2f' % o.unit }}</td>
+    <td class="num"><b>${{ '%.2f' % o.cost }}</b></td>
+    <td class="muted">{{ o.ship_days }} d</td>
+    <td class="muted small">{% if r.alternatives %}{{ r.alternatives }} other option{{ 's' if r.alternatives != 1 }}{% endif %}</td>
+  </tr>
+  {% endfor %}
+  </tbody>
+</table>
+<form method="post" action="/orders" class="inline-form ordered">
+  <input type="hidden" name="cart" value="{{ cart_json[loop.index0] }}">
+  <label>Order number <input name="reference"></label>
+  <button class="plain">I ordered this from {{ cart.supplier.name }}</button>
+</form>
+{% endfor %}
+{% else %}
+<p class="muted">No prices yet for any line that needs buying.</p>
+{{ altbox }}
+{% endif %}
+
+{% if prop.too_slow %}
+<h2>Can't arrive in time</h2>
+<p class="hint">Every price found for these ships too slowly for the date above.</p>
+<ul>{% for i in prop.too_slow %}<li>{{ i.project }}: <a href="/?open={{ i.line_id }}#line-{{ i.line_id }}">{{ i.function }}</a></li>{% endfor %}</ul>
+{% endif %}
+{% if prop.unpriced %}
+<h2>No price yet</h2>
+<p class="hint">The worker hasn't found a usable offer for these. Open one to accept a listing that needs a look, or enter a price by hand (Digi-Key, Mouser and McMaster block the robot).</p>
+<ul>{% for i in prop.unpriced %}<li>{{ i.project }}: <a href="/?open={{ i.line_id }}#line-{{ i.line_id }}">{{ i.function }}</a></li>{% endfor %}</ul>
+{% endif %}
+{% endif %}
+
+<h2>Price lookups</h2>
+<p class="muted">
+{% if worker_on %}The browser worker is running and refreshes prices daily on its own.{% else %}The browser worker is off (PD_WORKER isn't set), so only prices entered by hand count.{% endif %}
+Queued {{ jobs.counts.queued + jobs.counts.running }}, done {{ jobs.counts.done }}, failed {{ jobs.counts.error }}{% if jobs.last_done %}, last at {{ jobs.last_done }} UTC{% endif %}.
+</p>
+{% if jobs.recent_errors %}<details><summary class="muted">Recent failures</summary><ul class="muted small">{% for e in jobs.recent_errors %}<li>{{ e.supplier }} · {{ e.mpn or e.description }}: {{ e.error }}</li>{% endfor %}</ul></details>{% endif %}
+<form method="post" action="/prices/refresh"><button class="plain">Look up all prices again now</button></form>
+
+<h2>Searches for alternatives</h2>
+<p class="muted">Once a week the worker searches each supplier for every line's spec and suggests parts that fit. {{ searches.pending_suggestions }} suggestion{{ 's' if searches.pending_suggestions != 1 }} waiting. Queued {{ searches.counts.queued + searches.counts.running }}, done {{ searches.counts.done }}, failed {{ searches.counts.error }}.</p>
+{% if searches.recent_errors %}<details><summary class="muted">Recent failures</summary><ul class="muted small">{% for e in searches.recent_errors %}<li>{{ e.supplier }} · {{ e.function }}: {{ e.error }}</li>{% endfor %}</ul></details>{% endif %}
+<form method="post" action="/searches/refresh"><button class="plain">Search for alternatives again now</button></form>
+{% endblock %}

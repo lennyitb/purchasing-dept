@@ -114,9 +114,35 @@ def test_candidate_api_and_page(client, alarm_clock):
     assert client.get(f"/api/lines/{line['id']}/candidates").json()[0]["mpn"] == "V-15-1A5"
     assert client.patch(f"/api/candidates/{cid}", json={"rejected": True}).json()["rejected"] == 1
     page = client.get("/").text
-    assert "V-15-1A5" in page and "Parts that fit" in page
+    assert "V-15-1A5" in page and "Picked part" in page
     assert "Show Alarm clock" in client.get(f"/projects/{pid}").text
     r = client.post(f"/lines/{line['id']}/candidates", data={"description": "generic V3 switch"},
                     follow_redirects=False)
     assert r.status_code == 303
     assert client.delete(f"/api/candidates/{cid}").status_code == 204
+
+
+def test_pricing_pages_and_api(client, alarm_clock):
+    pid = client.post("/api/import", json=alarm_clock).json()["id"]
+    sups = {s["name"]: s for s in client.get("/api/suppliers").json()}
+    assert {"LCSC", "AliExpress", "Digi-Key"} <= set(sups)
+    line = [l for l in client.get(f"/api/projects/{pid}").json()["lines"] if l["function"] == "Alarm-set encoder"][0]
+    cand = line["candidates"][0]["id"]
+    r = client.post(f"/api/candidates/{cand}/offers",
+                    json={"supplier_id": sups["Digi-Key"]["id"], "price_breaks": [[1, 3.12]]})
+    assert r.status_code == 201
+    # Form entry: $12 for a 3-pack at AliExpress.
+    r = client.post(f"/candidates/{cand}/offers", data={"supplier_id": sups["AliExpress"]["id"],
+                    "price": "12", "pack": "3", "url": "https://www.aliexpress.us/item/1.html"},
+                    follow_redirects=False)
+    assert r.status_code == 303
+    p = client.get("/api/proposal").json()
+    assert p["lines_priced"] == 1 and p["carts"][0]["supplier"] == "Digi-Key"
+    assert client.patch(f"/api/suppliers/{sups['Digi-Key']['id']}", json={"free_ship_over": None}).status_code == 200
+    for path in ["/proposal", "/proposal?need_by=2027-02-01", "/suppliers", "/"]:
+        assert client.get(path).status_code == 200, path
+    assert client.get("/api/proposal?need_by=soon").status_code == 400
+    assert "3.12" in client.get("/proposal").text
+    r = client.post("/api/prices/refresh").json()
+    assert r["queued"] > 0 and r["worker_running"] is False
+    assert client.get("/api/prices/status").json()["counts"]["queued"] == r["queued"]

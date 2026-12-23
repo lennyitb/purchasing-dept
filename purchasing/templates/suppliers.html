@@ -1,0 +1,33 @@
+{% extends "base.html" %}
+{% set nav = 'suppliers' %}
+{% block title %}Suppliers · Purchasing dept{% endblock %}
+{% block content %}
+<h1>Suppliers</h1>
+<p class="hint">Shipping and tariff here decide when splitting an order across stores pays. <b>High risk for</b> lists part categories (comma separated, as in the Category column) that get a high-risk warning from this supplier; it never blocks a proposal. Suppliers without a recipe get prices entered by hand.</p>
+<div class="scroll">
+<table class="grid">
+  <thead><tr><th>Supplier</th><th>Robot</th><th class="num">Ship days</th><th class="num">Shipping $</th><th class="num">Free over $</th><th class="num">Tariff %</th><th>High risk for</th><th>Notes</th><th>On</th></tr></thead>
+  <tbody>
+  {% for s in suppliers %}{% set api = '/api/suppliers/' ~ s.id %}
+  <tr>
+    <td>{% if s.url %}<a href="{{ s.url }}" target="_blank" rel="noopener">{{ s.name }}</a>{% else %}{{ s.name }}{% endif %}</td>
+    <td class="muted">{{ s.recipe or 'by hand' }}</td>
+    <td class="num"><input type="number" min="0" class="qty" value="{{ s.ship_days }}" data-api="{{ api }}" data-field="ship_days" aria-label="Ship days"></td>
+    <td class="num"><input type="number" min="0" step="0.01" class="qty" value="{{ s.shipping_flat }}" data-api="{{ api }}" data-field="shipping_flat" aria-label="Shipping"></td>
+    <td class="num"><input type="number" min="0" step="0.01" class="qty" value="{{ s.free_ship_over if s.free_ship_over is not none else '' }}" data-api="{{ api }}" data-field="free_ship_over" data-nullable="1" placeholder="never" aria-label="Free shipping over"></td>
+    <td class="num"><input type="number" min="0" step="0.1" class="qty" value="{{ s.tariff_pct }}" data-api="{{ api }}" data-field="tariff_pct" aria-label="Tariff percent"></td>
+    <td><input value="{{ s.high_risk }}" data-api="{{ api }}" data-field="high_risk" placeholder="e.g. Electronics" aria-label="High risk categories"></td>
+    <td><input class="wide" value="{{ s.notes }}" data-api="{{ api }}" data-field="notes" aria-label="Notes"></td>
+    <td><input type="checkbox" {% if s.enabled %}checked{% endif %} data-api="{{ api }}" data-field="enabled" aria-label="Use this supplier"></td>
+  </tr>
+  {% endfor %}
+  </tbody>
+</table>
+</div>
+<h2>Add a supplier</h2>
+<form method="post" action="/suppliers" class="inline-form">
+  <label>Name <input name="name" required></label>
+  <label>Website <input name="url" type="url" placeholder="https://"></label>
+  <button>Add</button>
+</form>
+{% endblock %}

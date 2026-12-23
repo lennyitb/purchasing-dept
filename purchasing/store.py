@@ -15,13 +15,31 @@ LINE_FIELDS = (
     "pinned",
     "footprint_free",
     "position",
+    "search",
+    "picked_candidate_id",
+    "picked_reason",
+    "picked_by",
+    "key",
+    "refs",
+    "archived",
+    "sourced_for",
+    "sourced_at",
 )
-PROJECT_FIELDS = ("name", "notes", "source_url")
+PROJECT_FIELDS = ("name", "notes", "source_url", "claude_project", "design_ok")
 VARIANT_FIELDS = ("name", "notes", "build_qty", "building", "position")
-INVENTORY_FIELDS = ("description", "mpn", "qty", "location", "notes")
+INVENTORY_FIELDS = ("description", "mpn", "qty", "location", "notes", "line_id")
 CANDIDATE_FIELDS = (
     "mpn", "manufacturer", "description", "supplier_hint", "url", "notes", "source", "rejected",
+    "suggested",
+    "interchange",
+    "interchange_note",
+    "interchange_url",
+    "interchange_vs",
 )
+# How hard an alternative is to swap in for the picked part. drop-in: no change;
+# small: same board, a value, setting or firmware changes; board: footprint,
+# pinout or part count changes; redesign: more than that; '': not judged.
+INTERCHANGE = ("drop-in", "small", "board", "redesign", "")
 STATUSES = ("order", "have", "skip")
 
 
@@ -41,7 +59,8 @@ def _update(conn, table: str, allowed: Iterable[str], row_id: int, data: dict) -
         return
     if "status" in fields and fields["status"] not in STATUSES:
         raise ValueError(f"status must be one of {STATUSES}")
-    for flag in ("pinned", "footprint_free", "building", "rejected"):
+    for flag in ("pinned", "footprint_free", "building", "rejected", "suggested",
+                 "archived", "design_ok"):
         if flag in fields:
             fields[flag] = 1 if fields[flag] else 0
     sets = ", ".join(f"{k} = ?" for k in fields)
@@ -60,7 +79,7 @@ def list_projects(conn) -> list[dict]:
     rows = conn.execute(
         """
         SELECT p.*,
-               (SELECT COUNT(*) FROM lines l WHERE l.project_id = p.id) AS line_count,
+               (SELECT COUNT(*) FROM lines l WHERE l.project_id = p.id AND NOT l.archived) AS line_count,
                (SELECT COUNT(*) FROM variants v WHERE v.project_id = p.id) AS variant_count,
                (SELECT COUNT(*) FROM variants v
                  WHERE v.project_id = p.id AND v.building) AS building_count
@@ -107,14 +126,15 @@ def delete_project(conn, project_id: int) -> None:
         raise NotFound(f"project {project_id}")
 
 
-def project_detail(conn, project_id: int) -> dict:
-    """A project with its lines and variants, each variant listing its lines."""
+def project_detail(conn, project_id: int, archived: bool = False) -> dict:
+    """A project with its lines and variants, each variant listing its lines.
+    Archived lines are left out unless asked for."""
     project = get_project(conn, project_id)
     lines = [
         dict(r)
         for r in conn.execute(
-            "SELECT * FROM lines WHERE project_id = ? ORDER BY position, id",
-            (project_id,),
+            "SELECT * FROM lines WHERE project_id = ? AND (NOT archived OR ?) ORDER BY position, id",
+            (project_id, archived),
         )
     ]
     variants = [
@@ -128,9 +148,10 @@ def project_detail(conn, project_id: int) -> dict:
         """
         SELECT vl.variant_id, vl.line_id, vl.qty
           FROM variant_lines vl JOIN variants v ON v.id = vl.variant_id
-         WHERE v.project_id = ?
+          JOIN lines l ON l.id = vl.line_id
+         WHERE v.project_id = ? AND (NOT l.archived OR ?)
         """,
-        (project_id,),
+        (project_id, archived),
     ).fetchall()
     by_variant: dict[int, dict[int, float | None]] = {v["id"]: {} for v in variants}
     for m in members:
@@ -142,13 +163,14 @@ def project_detail(conn, project_id: int) -> dict:
     cands: dict[int, list[dict]] = {l["id"]: [] for l in lines}
     for c in conn.execute(
         """SELECT c.* FROM candidates c JOIN lines l ON l.id = c.line_id
-            WHERE l.project_id = ? ORDER BY c.rejected, c.rank, c.id""",
+            WHERE l.project_id = ? ORDER BY c.rejected, c.suggested, c.rank, c.id""",
         (project_id,),
     ):
-        cands[c["line_id"]].append(dict(c))
+        if c["line_id"] in cands:
+            cands[c["line_id"]].append(dict(c))
     for line in lines:
         line["candidates"] = cands[line["id"]]
-        top = next((c for c in line["candidates"] if not c["rejected"]), None)
+        top = _top(line, line["candidates"])
         line["mpn"] = top["mpn"] if top else ""
         line["manufacturer"] = top["manufacturer"] if top else ""
         line["variant_ids"] = [
@@ -177,6 +199,12 @@ def all_lines(conn) -> list[dict]:
 
 
 # ---------------------------------------------------------------- lines
+
+
+def archived_lines(conn) -> list[dict]:
+    return [dict(r) for r in conn.execute(
+        """SELECT l.*, p.name AS project FROM lines l JOIN projects p ON p.id = l.project_id
+            WHERE l.archived ORDER BY p.name COLLATE NOCASE, l.position""")]
 
 
 def create_line(conn, project_id: int, data: dict, variant_ids: Iterable[int] | None = None) -> int:
@@ -213,8 +241,16 @@ def create_line(conn, project_id: int, data: dict, variant_ids: Iterable[int] | 
                 "INSERT OR IGNORE INTO variant_lines (variant_id, line_id) VALUES (?, ?)",
                 (vid, line_id),
             )
-    for c in cands:
-        create_candidate(conn, line_id, c)
+    picked = None
+    for i, c in enumerate(cands):
+        cid = create_candidate(conn, line_id, c)
+        if c.get("picked") or (i == 0 and c.get("source") == "bom" and picked is None):
+            picked = cid
+    if picked:
+        with conn:
+            conn.execute(
+                "UPDATE lines SET picked_candidate_id = ?, picked_by = ?, picked_at = CURRENT_TIMESTAMP"
+                " WHERE id = ?", (picked, data.get("picked_by") or "BOM", line_id))
     return line_id
 
 
@@ -226,14 +262,23 @@ def get_line(conn, line_id: int) -> dict:
 
 
 def update_line(conn, line_id: int, data: dict) -> None:
+    data = dict(data)
+    if "picked_candidate_id" in data:
+        cid = data["picked_candidate_id"] or None
+        if cid is not None and get_candidate(conn, cid)["line_id"] != line_id:
+            raise ValueError(f"candidate {cid} isn't an alternative of line {line_id}")
+        data["picked_candidate_id"] = cid
+        with conn:
+            conn.execute("UPDATE lines SET picked_at = CURRENT_TIMESTAMP WHERE id = ?", (line_id,))
+            if cid is not None:  # a part that is picked is accepted, too
+                conn.execute("UPDATE candidates SET suggested = 0, rejected = 0 WHERE id = ?", (cid,))
     _update(conn, "lines", LINE_FIELDS, line_id, data)
 
 
-def delete_line(conn, line_id: int) -> None:
-    with conn:
-        cur = conn.execute("DELETE FROM lines WHERE id = ?", (line_id,))
-    if cur.rowcount == 0:
-        raise NotFound(f"line {line_id}")
+def archive_line(conn, line_id: int) -> None:
+    """Lines are never deleted: an archived one is out of every list and total,
+    keeps its history and can be put back."""
+    update_line(conn, line_id, {"archived": True})
 
 
 # ---------------------------------------------------------------- variants
@@ -330,7 +375,7 @@ def list_candidates(conn, line_id: int) -> list[dict]:
     return [
         dict(r)
         for r in conn.execute(
-            "SELECT * FROM candidates WHERE line_id = ? ORDER BY rejected, rank, id", (line_id,)
+            "SELECT * FROM candidates WHERE line_id = ? ORDER BY rejected, suggested, rank, id", (line_id,)
         )
     ]
 
@@ -348,8 +393,9 @@ def create_candidate(conn, line_id: int, data: dict, rank: int | None = None) ->
     fields = {k: v for k, v in data.items() if k in CANDIDATE_FIELDS}
     if not any(str(fields.get(k, "")).strip() for k in ("mpn", "description", "manufacturer")):
         raise ValueError("a candidate needs an MPN, a maker or a description")
-    if "rejected" in fields:
-        fields["rejected"] = 1 if fields["rejected"] else 0
+    for flag in ("rejected", "suggested"):
+        if flag in fields:
+            fields[flag] = 1 if fields[flag] else 0
     mpn = str(fields.get("mpn", "")).strip()
     if mpn and conn.execute(
         "SELECT 1 FROM candidates WHERE line_id = ? AND mpn = ? COLLATE NOCASE", (line_id, mpn)
@@ -374,7 +420,21 @@ def create_candidate(conn, line_id: int, data: dict, rank: int | None = None) ->
 
 
 def update_candidate(conn, cand_id: int, data: dict) -> None:
+    data = dict(data)
+    if "interchange" in data:
+        if data["interchange"] not in INTERCHANGE:
+            raise ValueError(f"interchange must be one of {INTERCHANGE}")
+        if "interchange_vs" not in data:
+            line = get_line(conn, get_candidate(conn, cand_id)["line_id"])
+            data["interchange_vs"] = line["picked_candidate_id"]
     _update(conn, "candidates", CANDIDATE_FIELDS, cand_id, data)
+
+
+def _top(line: dict, cands: list[dict]) -> dict | None:
+    """The picked part, or else the best-ranked accepted one."""
+    pick = line.get("picked_candidate_id")
+    live = [c for c in cands if not c["rejected"] and not c["suggested"]]
+    return next((c for c in live if c["id"] == pick), None) or (live[0] if live else None)
 
 
 def delete_candidate(conn, cand_id: int) -> None:
@@ -398,7 +458,8 @@ def reorder_candidates(conn, line_id: int, ids: list[int]) -> None:
 
 def move_candidate(conn, cand_id: int, delta: int) -> None:
     c = get_candidate(conn, cand_id)
-    ids = [x["id"] for x in list_candidates(conn, c["line_id"]) if not x["rejected"]]
+    ids = [x["id"] for x in list_candidates(conn, c["line_id"])
+           if not x["rejected"] and not x["suggested"]]
     if cand_id not in ids:
         return
     i = ids.index(cand_id)
@@ -444,83 +505,129 @@ def delete_inventory(conn, item_id: int) -> None:
 # ---------------------------------------------------------------- demand
 
 
-def demand(conn) -> dict:
+def demand(conn, designs: Iterable[dict] = (), build: dict[int, int] | None = None) -> dict:
     """What the variants marked Build need, merged across projects.
 
     Lines marked Have it or Skip are left out. Each remaining line's quantity is
     its per-build qty (or the variant's override) times the variant's build qty,
-    summed over every building variant that uses it. Inventory with a matching
-    MPN (of any candidate that isn't rejected) is subtracted. Lines are not yet merged across projects by spec: that
-    comes with specs and candidates (step 3).
+    summed over every building variant that uses it. Parts on order for the line
+    and inventory with a matching MPN (of any candidate that isn't rejected) are
+    subtracted. Lines are not merged across projects by spec.
+
+    designs: alternative designs to apply on top (see designs.py). build: price
+    these variants ({variant id: how many}) instead of the ones marked Build.
     """
-    cand_rows = conn.execute(
-        "SELECT * FROM candidates WHERE NOT rejected ORDER BY line_id, rank, id"
-    ).fetchall()
     cands: dict[int, list[dict]] = {}
-    for c in cand_rows:
+    for c in conn.execute(
+        "SELECT * FROM candidates WHERE NOT rejected ORDER BY line_id, suggested, rank, id"
+    ):
         cands.setdefault(c["line_id"], []).append(dict(c))
-    rows = conn.execute(
-        """
-        SELECT l.*, p.name AS project_name, v.name AS variant_name,
-               COALESCE(vl.qty, l.qty) * v.build_qty AS need
-          FROM variants v
-          JOIN variant_lines vl ON vl.variant_id = v.id
-          JOIN lines l ON l.id = vl.line_id
-          JOIN projects p ON p.id = v.project_id
-         WHERE v.building AND v.build_qty > 0 AND l.status = 'order'
-         ORDER BY p.name COLLATE NOCASE, l.position, l.id, v.position
-        """
-    ).fetchall()
+    if build is None:
+        build = {r["id"]: r["build_qty"] for r in conn.execute(
+            "SELECT id, build_qty FROM variants WHERE building AND build_qty > 0")}
+    marks = ", ".join("?" * len(build))
+    members = [dict(r) for r in conn.execute(
+        f"""SELECT v.id AS variant_id, v.name AS variant_name, vl.line_id, vl.qty
+              FROM variants v JOIN variant_lines vl ON vl.variant_id = v.id
+             WHERE v.id IN ({marks}) ORDER BY v.position""", list(build))]
+    lines = {r["id"]: dict(r) for r in conn.execute(
+        """SELECT l.*, p.name AS project_name FROM lines l JOIN projects p ON p.id = l.project_id
+            WHERE NOT l.archived""")}
+
+    swapped: dict[int, dict] = {}  # line id -> {"candidate_id", "design"}
+    for d in designs:
+        drop = {c["line_id"] for c in d["changes"] if c["action"] == "remove"}
+        touched = drop | {c["line_id"] for c in d["changes"] if c["action"] == "swap"}
+        affected = {m["variant_id"]: m["variant_name"] for m in members if m["line_id"] in touched}
+        members = [m for m in members if m["line_id"] not in drop]
+        for c in d["changes"]:
+            if c["action"] == "swap":
+                swapped[c["line_id"]] = {"candidate_id": c["candidate_id"], "design": d["name"]}
+                if c["qty"] is not None:
+                    for m in members:
+                        if m["line_id"] == c["line_id"]:
+                            m["qty"] = c["qty"]
+            elif c["action"] == "add":
+                have = {m["variant_id"] for m in members if m["line_id"] == c["line_id"]}
+                members += [{"variant_id": v, "variant_name": n, "line_id": c["line_id"], "qty": c["qty"]}
+                            for v, n in affected.items() if v not in have]
+
     stock: dict[str, float] = {}
-    for item in conn.execute("SELECT mpn, qty FROM inventory WHERE mpn != ''"):
+    by_line: dict[int, float] = {}
+    for item in conn.execute("SELECT mpn, qty, line_id FROM inventory"):
         key = item["mpn"].strip().upper()
-        stock[key] = stock.get(key, 0) + item["qty"]
+        if key:
+            stock[key] = stock.get(key, 0) + item["qty"]
+        elif item["line_id"]:
+            by_line[item["line_id"]] = by_line.get(item["line_id"], 0) + item["qty"]
+    ordered: dict[int, list[dict]] = {}
+    for r in conn.execute(
+        """SELECT i.line_id, i.candidate_id, i.qty FROM order_items i JOIN orders o ON o.id = i.order_id
+            WHERE o.status = 'placed' AND i.line_id IS NOT NULL"""
+    ):
+        ordered.setdefault(r["line_id"], []).append(dict(r))
 
     merged: dict[int, dict] = {}
-    for r in rows:
-        entry = merged.get(r["id"])
+    for m in members:
+        line = lines.get(m["line_id"])
+        swap = swapped.get(m["line_id"])
+        # A swapped-in part has to be bought even where the pick is on hand.
+        if not line or not (line["status"] == "order" or (swap and line["status"] == "have")):
+            continue
+        entry = merged.get(line["id"])
         if entry is None:
-            line_cands = cands.get(r["id"], [])
-            top = line_cands[0] if line_cands else {}
-            entry = {
-                "line_id": r["id"],
-                "project_id": r["project_id"],
-                "project": r["project_name"],
-                "category": r["category"],
-                "function": r["function"],
-                "spec": r["spec"],
+            live = [c for c in cands.get(line["id"], []) if not c["suggested"]]
+            if swap:
+                live = [c for c in cands.get(line["id"], []) if c["id"] == swap["candidate_id"]]
+            top = (live[0] if swap and live else _top(line, live)) or {}
+            entry = merged[line["id"]] = {
+                "line_id": line["id"],
+                "project_id": line["project_id"],
+                "project": line["project_name"],
+                "position": line["position"],
+                "category": line["category"],
+                "function": line["function"],
+                "spec": line["spec"],
                 "mpn": top.get("mpn", ""),
                 "manufacturer": top.get("manufacturer", ""),
-                "alternatives": len(line_cands) - 1 if line_cands else 0,
-                "candidate_mpns": [c["mpn"] for c in line_cands if c["mpn"]],
-                "pinned": bool(r["pinned"]),
+                "alternatives": len(live) - 1 if live else 0,
+                "candidate_mpns": [c["mpn"] for c in live if c["mpn"]],
+                "pinned": bool(line["pinned"]),
+                "picked_candidate_id": line["picked_candidate_id"],
+                "design": swap["design"] if swap else "",
+                "only_candidate_id": swap["candidate_id"] if swap else None,
                 "variants": [],
                 "need": 0.0,
             }
-            merged[r["id"]] = entry
-        entry["need"] += r["need"]
-        entry["variants"].append(r["variant_name"])
+        entry["need"] += (line["qty"] if m["qty"] is None else m["qty"]) * build[m["variant_id"]]
+        entry["variants"].append(m["variant_name"])
 
-    items = list(merged.values())
+    items = sorted(merged.values(), key=lambda i: (i["project"].lower(), i.pop("position"), i["line_id"]))
     for item in items:
+        only = item["only_candidate_id"]
+        item["on_order"] = min(item["need"], sum(
+            o["qty"] for o in ordered.get(item["line_id"], ()) if only is None or o["candidate_id"] == only))
+        want = item["need"] - item["on_order"]
         # Stock of any acceptable candidate counts.
-        on_hand = 0.0
+        on_hand = 0.0 if only is not None else min(want, by_line.get(item["line_id"], 0))
         for mpn in item.pop("candidate_mpns"):
             key = mpn.strip().upper()
-            if on_hand < item["need"] and stock.get(key, 0) > 0:
-                take = min(stock[key], item["need"] - on_hand)
+            if on_hand < want and stock.get(key, 0) > 0:
+                take = min(stock[key], want - on_hand)
                 stock[key] -= take
                 on_hand += take
         item["on_hand"] = on_hand
-        item["to_buy"] = item["need"] - on_hand
+        item["to_buy"] = want - on_hand
 
     building = [
         dict(r)
         for r in conn.execute(
-            """SELECT v.id, v.name, v.build_qty, p.id AS project_id, p.name AS project
+            f"""SELECT v.id, v.name, v.build_qty, p.id AS project_id, p.name AS project
                  FROM variants v JOIN projects p ON p.id = v.project_id
-                WHERE v.building AND v.build_qty > 0
-                ORDER BY p.name COLLATE NOCASE, v.position"""
+                WHERE v.id IN ({marks})
+                ORDER BY p.name COLLATE NOCASE, v.position""", list(build)
         )
     ]
+    for b in building:
+        b["build_qty"] = build[b["id"]]
     return {"building": building, "items": items}

@@ -7,7 +7,7 @@
   <span id="parts-count" class="muted"></span>
   <button type="button" class="small plain" id="clear-filters">Clear filters</button>
 </div>
-<p class="hint">Every part from every project. Filter with the boxes under the headings, click a heading to sort. Parts you already have sit at the bottom until you sort another way. Click a part to see everything that fits; click a variant to add or remove the line from it.</p>
+<p class="hint">Every part from every project. Filter with the boxes under the headings, click a heading to sort. Parts you already have sit at the bottom until you sort another way. Click a part to see the one picked for the design and every alternative, easiest swap first; click a variant to add or remove the line from it.</p>
 <div class="scroll">
 <table class="grid lines" id="parts">
   <thead>
@@ -17,7 +17,7 @@
     <th data-sort="function">Function</th>
     <th data-sort="spec">Spec</th>
     <th data-sort="qty" class="num">Qty</th>
-    <th data-sort="parts">Parts that fit (best first)</th>
+    <th data-sort="parts">Picked part · alternatives</th>
     <th data-sort="notes">Notes</th>
     <th data-sort="status">Status</th>
     <th data-sort="pinned" title="Pinned: only the top-ranked part will do">Pin</th>
@@ -42,7 +42,8 @@
   </thead>
   {% for l in lines %}
   {% set api = '/api/lines/' ~ l.id %}
-  {% set live = l.candidates|rejectattr('rejected')|list %}
+  {% set live = l.candidates|rejectattr('rejected')|rejectattr('suggested')|list %}
+  {% set sugg = l.candidates|rejectattr('rejected')|selectattr('suggested')|list %}
   <tbody class="line" id="line-{{ l.id }}" data-id="{{ l.id }}" data-pos="{{ loop.index }}" data-project="{{ l.project }}">
     <tr class="status-{{ l.status }}">
       <td class="nowrap"><a href="/projects/{{ l.project_id }}">{{ l.project }}</a></td>
@@ -53,9 +54,12 @@
       <td class="parts" data-text="{{ l.candidates|rejectattr('rejected')|map(attribute='mpn')|join(' ') }} {{ l.candidates|rejectattr('rejected')|map(attribute='manufacturer')|join(' ') }} {{ l.candidates|rejectattr('rejected')|map(attribute='description')|join(' ') }}">
         <button type="button" class="toggle" data-toggle="cands-{{ l.id }}" aria-expanded="false" aria-controls="cands-{{ l.id }}">
           <span class="caret">▸</span>
-          {% if live %}<b>{{ live[0].mpn or live[0].description or live[0].manufacturer }}</b>{% if live[0].mpn and live[0].manufacturer %} <span class="muted">{{ live[0].manufacturer }}</span>{% endif %}
-          {% if live|length > 1 %}<span class="tag">+{{ live|length - 1 }} alt</span>{% endif %}
+          {% set pk = live|selectattr('id', 'equalto', l.picked_candidate_id)|first %}
+          {% if pk %}<b>{{ pk.mpn or pk.description or pk.manufacturer }}</b>{% if pk.mpn and pk.manufacturer %} <span class="muted">{{ pk.manufacturer }}</span>{% endif %}
+          {% elif live %}<span class="tag undecided" title="No part picked for the design yet">undecided</span> {{ live[0].mpn or live[0].description or live[0].manufacturer }}
           {% else %}<span class="muted">none yet</span>{% endif %}
+          {% if live|length > 1 %}<span class="tag">+{{ live|length - 1 }} alt</span>{% endif %}
+          {% if sugg %}<span class="tag sugg" title="Found by searching suppliers for the spec: accept or reject them">{{ sugg|length }} suggested</span>{% endif %}
         </button>
       </td>
       <td><input class="wide" value="{{ l.notes }}" data-api="{{ api }}" data-field="notes" aria-label="Notes"></td>
@@ -65,25 +69,38 @@
       <td><input type="checkbox" {% if l.pinned %}checked{% endif %} data-api="{{ api }}" data-field="pinned" aria-label="Pinned"></td>
       <td><input type="checkbox" {% if l.footprint_free %}checked{% endif %} data-api="{{ api }}" data-field="footprint_free" aria-label="Footprint free"></td>
       <td class="chips">{% for v in l.variants %}<button type="button" class="chip{{ ' on' if v.used }}" data-member="/api/variants/{{ v.id }}/lines/{{ l.id }}" aria-pressed="{{ 'true' if v.used else 'false' }}" title="{{ 'Used by' if v.used else 'Not used by' }} {{ v.name }}{{ ' (building)' if v.building }}">{{ v.name }}</button>{% else %}<a class="muted" href="/projects/{{ l.project_id }}">add a variant</a>{% endfor %}</td>
-      <td><button class="danger small" data-delete="{{ api }}" data-confirm="Delete line {{ l.function }}?" aria-label="Delete line">✕</button></td>
+      <td><button class="danger small" data-delete="{{ api }}" data-confirm="Take {{ l.function }} out of the BOM? You can put it back from the project page." aria-label="Archive line" title="Archive line">✕</button></td>
     </tr>
     <tr class="cands" id="cands-{{ l.id }}" hidden>
       <td colspan="12">
+        <p class="line-meta muted small"><label>On the schematic <input value="{{ l.refs }}" data-api="{{ api }}" data-field="refs" placeholder="C12, C13" aria-label="Reference designators"></label>{% if l.picked_reason %} Why this pick: {{ l.picked_reason }} ({{ l.picked_by }}).{% endif %} <a href="/history?line={{ l.id }}">History</a></p>
         <table class="grid inner">
-          <thead><tr><th class="num">#</th><th>MPN</th><th>Maker</th><th>What it is</th><th>Notes</th><th>From</th><th></th></tr></thead>
+          <thead><tr><th></th><th>MPN</th><th>Maker</th><th>What it is</th><th title="How hard it is to swap in for the picked part">Swap</th><th>Notes</th><th>From</th><th></th></tr></thead>
           <tbody>
           {% for c in l.candidates %}{% set capi = '/api/candidates/' ~ c.id %}
-          <tr class="{{ 'rejected' if c.rejected }}">
-            <td class="num">{{ '' if c.rejected else loop.index }}</td>
+          <tr class="{{ 'rejected' if c.rejected }}{{ ' suggested' if c.suggested and not c.rejected }}">
+            <td>{% if c.id == l.picked_candidate_id %}<span class="tag pick" title="Picked for the design{{ ' by ' ~ l.picked_by if l.picked_by }}{{ ': ' ~ l.picked_reason if l.picked_reason }}">picked</span>{% endif %}</td>
             <td><input value="{{ c.mpn }}" data-api="{{ capi }}" data-field="mpn" aria-label="MPN"></td>
             <td><input value="{{ c.manufacturer }}" data-api="{{ capi }}" data-field="manufacturer" aria-label="Maker"></td>
             <td><input class="wide" value="{{ c.description }}" data-api="{{ capi }}" data-field="description" aria-label="What it is"></td>
+            <td class="nowrap">{% if c.id != l.picked_candidate_id %}
+              <select data-api="{{ capi }}" data-field="interchange" aria-label="Swap effort" title="{{ c.interchange_note }}">
+                {% for lv, label in [('', 'not judged'), ('drop-in', 'drop-in'), ('small', 'small change'), ('board', 'board change'), ('redesign', 'redesign')] %}<option value="{{ lv }}" {% if c.interchange == lv %}selected{% endif %}>{{ label }}</option>{% endfor %}
+              </select>
+              {% if c.stale_level %}<span class="tag stale" title="Judged against a part that is no longer the pick">out of date</span>{% endif %}
+              {% if c.interchange_url %}<a href="{{ c.interchange_url }}" target="_blank" rel="noopener" class="small">why</a>{% endif %}
+              {% if c.interchange_note %}<div class="muted small">{{ c.interchange_note }}</div>{% endif %}
+            {% endif %}</td>
             <td><input class="wide" value="{{ c.notes }}" data-api="{{ capi }}" data-field="notes" aria-label="Notes"></td>
-            <td><span class="tag src-{{ c.source }}" title="{{ {'bom':'From your BOM','claude':'Suggested by Claude, not yet checked','manual':'Added by you','search':'Found by supplier search'}.get(c.source, c.source) }}">{{ {'bom':'your BOM','claude':'Claude','manual':'you','search':'search'}.get(c.source, c.source) }}</span></td>
+            <td><span class="tag src-{{ c.source }}" title="{{ {'bom':'From your BOM','claude':'Suggested by Claude, not yet checked','manual':'Added by you','lcsc':'Found by searching LCSC for the spec','aliexpress':'Found by searching AliExpress for the spec'}.get(c.source, c.source) }}">{{ {'bom':'your BOM','claude':'Claude','manual':'you','lcsc':'LCSC search','aliexpress':'AliExpress search'}.get(c.source, c.source) }}</span>
+              {% if c.url and c.source in ('lcsc', 'aliexpress') %}<a href="{{ c.url }}" target="_blank" rel="noopener" class="small">listing</a>{% endif %}</td>
             <td class="actions">
-              {% if not c.rejected %}
-              <button type="button" class="small" data-move="{{ capi }}/move" data-delta="-1" aria-label="Rank higher" {% if loop.first %}disabled{% endif %}>↑</button>
-              <button type="button" class="small" data-move="{{ capi }}/move" data-delta="1" aria-label="Rank lower" {% if loop.index == live|length %}disabled{% endif %}>↓</button>
+              {% if c.suggested and not c.rejected %}
+              <span class="tag sugg">suggested</span>
+              <button type="button" class="small" data-patch="{{ capi }}" data-body='{"suggested": false}' title="It fits: proposals may use it">Accept</button>
+              <button type="button" class="small plain" data-patch="{{ capi }}" data-body='{"rejected": true}' title="Doesn't fit: never suggest it again">Reject</button>
+              {% elif not c.rejected %}
+              {% if c.id != l.picked_candidate_id %}<button type="button" class="small" data-patch="{{ api }}" data-body='{"picked_candidate_id": {{ c.id }}, "picked_by": "you"}' title="Make this the part picked for the design">Pick</button>{% endif %}
               <button type="button" class="small plain" data-patch="{{ capi }}" data-body='{"rejected": true}' title="Doesn't fit: keep it listed so it isn't suggested again">Reject</button>
               {% else %}
               <button type="button" class="small plain" data-patch="{{ capi }}" data-body='{"rejected": false}'>Restore</button>
@@ -91,9 +108,47 @@
               <button type="button" class="danger small" data-delete="{{ capi }}" aria-label="Delete candidate">✕</button>
             </td>
           </tr>
+          {% if c.offers and not c.rejected %}
+          <tr class="offers-row"><td></td><td colspan="7">
+            <ul class="offers">
+            {% for o in c.offers %}{% set b = o.price_breaks[0] %}
+              <li class="match-{{ o.match }}">
+                <b>{{ o.supplier }}</b>
+                {% if o.url %}<a href="{{ o.url }}" target="_blank" rel="noopener">{{ o.sku or 'listing' }}</a>{% else %}{{ o.sku }}{% endif %}
+                ${{ '%.4f' % b[1] if b[1] < 1 else '%.2f' % b[1] }} each{% if o.moq > 1 %}, min {{ o.moq }}{% endif %}{% if o.multiple > 1 and o.multiple != o.moq %}, ×{{ o.multiple }}{% endif %}{% if o.price_breaks|length > 1 %} ({{ o.price_breaks|length }} price breaks){% endif %}
+                {% if o.stock is not none %}· {{ '{:,}'.format(o.stock) }} in stock{% endif %}
+                {% if o.ship_days is not none %}· {{ o.ship_days }} d{% endif %}
+                {% if o.package %}· {{ o.package }}{% endif %}
+                <span class="tag m-{{ o.match }}">{{ {'exact':'exact match','likely':'pick in listing','review':'needs a look','accepted':'accepted','rejected':'rejected'}[o.match] }}</span>
+                {% if o.match_note %}<span class="muted small">{{ o.match_note }}</span>{% endif %}
+                {% if o.match in ('review', 'likely', 'exact') %}<button type="button" class="small plain" data-patch="/api/offers/{{ o.id }}" data-body='{"match": "accepted"}' {% if o.match != 'review' %}hidden{% endif %}>Accept</button>{% endif %}
+                {% if o.match != 'rejected' %}<button type="button" class="small plain" data-patch="/api/offers/{{ o.id }}" data-body='{"match": "rejected"}' title="Not this part: the proposal won't use it">Wrong part</button>
+                {% else %}<button type="button" class="small plain" data-patch="/api/offers/{{ o.id }}" data-body='{"match": "accepted"}'>Restore</button>{% endif %}
+                <span class="muted small">{{ o.source == 'manual' and 'by hand' or 'found ' ~ o.fetched_at[:10] }}</span>
+              </li>
+            {% endfor %}
+            </ul>
+          </td></tr>
+          {% endif %}
           {% endfor %}
           </tbody>
         </table>
+        {% if live %}
+        <form method="post" class="inline-form add-cand add-offer" data-offer-form>
+          <label>Price you found for <select name="candidate" aria-label="Part">{% for c in live %}<option value="{{ c.id }}">{{ c.mpn or c.description or c.manufacturer }}</option>{% endfor %}</select></label>
+          <label>at <select name="supplier_id">{% for s in suppliers %}<option value="{{ s.id }}">{{ s.name }}</option>{% endfor %}</select></label>
+          <label>$ <input name="price" type="number" step="0.0001" min="0" required class="qty"></label>
+          <label>for how many <input name="pack" type="number" min="1" value="1" class="qty"></label>
+          <label>days to ship <input name="ship_days" type="number" min="0" class="qty" placeholder="usual"></label>
+          <label class="grow">Link <input name="url" type="url" placeholder="https://"></label>
+          <button>Add price</button>
+        </form>
+        {% endif %}
+        <div class="inline-form add-cand">
+          <label class="grow">Search suppliers for <input class="wide" value="{{ l.search }}" data-api="{{ api }}" data-field="search" placeholder="{{ l.search_default }}" aria-label="Search terms"></label>
+          <button type="submit" form="search-{{ l.id }}" class="plain">Find alternatives now</button>
+        </div>
+        <form method="post" action="/lines/{{ l.id }}/search" id="search-{{ l.id }}" hidden></form>
         <form method="post" action="/lines/{{ l.id }}/candidates" class="inline-form add-cand">
           <label>MPN <input name="mpn"></label>
           <label>Maker <input name="manufacturer"></label>

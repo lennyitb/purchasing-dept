@@ -174,4 +174,5 @@ def test_undo_stock_decisions_fix(tmp_path, alarm_clock, monkeypatch):
     fix.main(); fix.main()
     lines = {l["function"]: l for l in store.project_detail(conn, 1)["lines"]}
     assert lines["Microcontroller with WiFi"]["status"] == "order"
-    assert lines["Heat-set inserts"]["mpn"] == "4255"
+    # (The fix reranks; the part picked for the design is a separate field now.)
+    assert lines["Heat-set inserts"]["candidates"][0]["mpn"] == "4255"

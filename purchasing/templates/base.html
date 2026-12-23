@@ -15,6 +15,12 @@
     <a href="/projects" {% if nav == 'projects' %}aria-current="page"{% endif %}>Projects</a>
     <a href="/inventory" {% if nav == 'inventory' %}aria-current="page"{% endif %}>Inventory</a>
     <a href="/demand" {% if nav == 'demand' %}aria-current="page"{% endif %}>To buy</a>
+    <a href="/proposal" {% if nav == 'proposal' %}aria-current="page"{% endif %}>Order proposal</a>
+    <a href="/orders" {% if nav == 'orders' %}aria-current="page"{% endif %}>Orders</a>
+    <a href="/suppliers" {% if nav == 'suppliers' %}aria-current="page"{% endif %}>Suppliers</a>
+    <a href="/questions" {% if nav == 'questions' %}aria-current="page"{% endif %}>Questions</a>
+    <a href="/history" {% if nav == 'history' %}aria-current="page"{% endif %}>History</a>
+    <a href="/connect" {% if nav == 'claude' %}aria-current="page"{% endif %}>Claude</a>
   </nav>
   <span id="save-status" role="status" aria-live="polite"></span>
   <form method="post" action="/logout" class="logout"><button class="link">Sign out</button></form>

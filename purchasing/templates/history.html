@@ -1,0 +1,28 @@
+{% extends "base.html" %}
+{% set nav = 'history' %}
+{% block title %}History · Purchasing dept{% endblock %}
+{% block content %}
+<h1>History{% if line %}: {{ line.function }}{% endif %}</h1>
+<p class="hint">Every change to a BOM, alternative, design, order or the inventory, newest first. All Claudes share one sign-in, so a Claude's name is what it called itself. Undo reverses a whole change, unless something it touched has changed since. Times are UTC.</p>
+{% if error %}<p class="error">{{ error }}</p>{% endif %}
+<form method="get" class="inline-form"><label>Project <select name="project"><option value="{{ '' }}" disabled {% if not project %}selected{% endif %}>all</option>{% for p in projects %}<option value="{{ p.id }}" {% if p.id == project %}selected{% endif %}>{{ p.name }}</option>{% endfor %}</select></label><button>Show</button>{% if project or line %}<a href="/history">show everything</a>{% endif %}</form>
+<table class="grid history">
+  <thead><tr><th>When</th><th>Who</th><th>What</th><th></th></tr></thead>
+  <tbody>
+  {% for s in sets %}
+  <tr id="change-{{ s.id }}"{% if s.undone_by %} class="covered"{% endif %}>
+    <td class="nowrap muted">{{ s.at[:16] }}</td>
+    <td class="nowrap">{{ s.actor }}{% if s.kind == 'claude' %} <span class="tag">Claude</span>{% endif %}</td>
+    <td>{% if s.reason %}<div>{{ s.reason }}</div>{% endif %}{% if s.approval %}<div class="small">Says you approved it: “{{ s.approval }}”</div>{% endif %}
+      {% macro row(c) %}<li>{{ c.op }} {{ c.what }} <b>{{ c.title }}</b>{% for f in c.fields %}<div>{{ f.field }}: <s class="muted">{{ f.old if f.old not in (none, '') else 'empty' }}</s> → {{ f.new if f.new not in (none, '') else 'empty' }}</div>{% endfor %}</li>{% endmacro %}
+      <ul class="small">{% for c in s.changes[:6] %}{{ row(c) }}{% endfor %}</ul>
+      {% if s.changes|length > 6 %}<details class="small"><summary>{{ s.changes|length - 6 }} more</summary><ul>{% for c in s.changes[6:] %}{{ row(c) }}{% endfor %}</ul></details>{% endif %}
+    </td>
+    <td class="actions">{% if s.undone_by %}<a class="small" href="#change-{{ s.undone_by }}">undone</a>{% else %}<form method="post" action="/history/{{ s.id }}/undo"><button class="small plain">Undo</button></form>{% endif %}</td>
+  </tr>
+  {% else %}<tr><td colspan="4" class="muted">No changes recorded yet.</td></tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% if more %}<p><a href="/history?before={{ more }}{% if project %}&project={{ project }}{% endif %}{% if line %}&line={{ line.id }}{% endif %}">Older changes</a></p>{% endif %}
+{% endblock %}

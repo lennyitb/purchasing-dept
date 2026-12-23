@@ -94,3 +94,31 @@ button.chip { font-size: 11px; padding: 1px 8px; margin: 0 3px 0 0; border-radiu
 button.chip.on { border: 1px solid var(--accent); background: color-mix(in srgb, var(--accent) 12%, transparent); color: var(--fg); }
 a.button-link { display: inline-block; padding: 5px 12px; border-radius: 5px; border: 1px solid var(--accent); text-decoration: none; }
 table.grid input.cat { min-width: 7.5rem; }
+ul.offers { margin: 0; padding-left: 1rem; font-size: 12px; }
+ul.offers li { margin: 2px 0; }
+ul.offers li.match-rejected { color: var(--muted); text-decoration: line-through; }
+.tag.m-exact, .tag.m-accepted { border-color: var(--ok); color: var(--ok); }
+.tag.m-review { border-color: #b7791f; color: #b7791f; }
+.tag.risk { border-color: var(--err); color: var(--err); }
+.tag.swap { border-color: var(--accent); color: var(--accent); }
+.small { font-size: 12px; }
+.totals { margin: 1rem 0; padding: .75rem 1rem; border: 1px solid var(--line); border-radius: 8px; display: flex; flex-direction: column; gap: 4px; }
+.totals .big { font-size: 1.6rem; font-weight: 650; }
+h2 .small { font-weight: normal; }
+form.add-offer { margin-top: 10px; }
+.tag.sugg { background: #fff3c4; color: #6b5200; }
+tr.suggested td { background: #fffbea; }
+.suggest-box { border: 1px solid #e6d27a; background: #fffbea; border-radius: 6px; padding: 0.5rem 1rem 1rem; margin: 1rem 0; }
+.tag.pick { background: #d8f0dc; color: #145a24; font-weight: 600; }
+.tag.undecided, .tag.stale { background: #f1e3ff; color: #5a2a85; }
+.tag.lv-small { background: #e4efff; color: #1d4580; }
+.tag.lv-board, .tag.lv-redesign { background: #ffe4dc; color: #8a2f12; }
+.line-meta { margin: 0 0 6px; }
+.line-meta input { border: 1px solid var(--line) !important; background: var(--input) !important; width: 14rem !important; }
+.switch { display: inline-flex; gap: .4rem; align-items: center; font-weight: 600; }
+table.history td { vertical-align: top; padding: 8px 6px; }
+table.history ul { margin: 2px 0; padding-left: 1.1rem; }
+.question { border: 1px solid var(--line); border-radius: 8px; padding: .6rem 1rem .8rem; margin: .75rem 0; }
+.question p { margin: .4rem 0; }
+form.ordered { margin: .6rem 0 0; }
+code.big { font-size: 1.1rem; user-select: all; }

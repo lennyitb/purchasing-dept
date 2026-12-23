@@ -12,10 +12,13 @@ dependencies = [
   "uvicorn>=0.29",
   "jinja2>=3.1",
   "python-multipart>=0.0.9",
+  "mcp>=2.4,<3",
 ]
 
 [project.optional-dependencies]
 dev = ["pytest>=8", "httpx>=0.27"]
+# The price worker. Pin it to the Playwright version of the browsers you have.
+worker = ["playwright"]
 
 [project.scripts]
 purchasing-import = "purchasing.importer:main"
@@ -24,7 +27,7 @@ purchasing-import = "purchasing.importer:main"
 include = ["purchasing*"]
 
 [tool.setuptools.package-data]
-purchasing = ["templates/*.html", "static/*"]
+purchasing = ["templates/*.html", "static/*", "briefing.md"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
