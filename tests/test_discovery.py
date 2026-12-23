@@ -167,3 +167,32 @@ def test_relevance_drops_fuzzy_hits():
     assert discovery.relevant("M3 x 16 pan head steel stainless", "M3x16 Pan Head Phillips Screw")
     assert not discovery.relevant("M3 x 16 pan head steel stainless", "100uF 16V Tantalum Capacitors")
     assert discovery.relevant("Octal buffer TTL-level inputs at 5 V DIP-20", "Buffer Driver 8 Bit Octal DIP-20")
+
+
+def test_paused_suppliers_are_skipped(conn):
+    lid, sup = _line(conn)
+    discovery.enqueue(conn, [lid])
+    job = discovery.claim_job(conn, [sup["AliExpress"]["id"]])
+    assert job["supplier_id"] == sup["LCSC"]["id"]
+    assert discovery.claim_job(conn, [sup["AliExpress"]["id"]]) is None
+
+
+def test_tvs_clamp_voltage_and_smd_packages():
+    tvs = {"spec": "TVS diode, 82 V standoff class, about 600 W, THT"}
+    assert not discovery.fits(tvs, "13.2VC Clamp 34A@8/20us Ipp TVS DIODE DFN1006-2")[0]
+    assert not discovery.fits(tvs, "82V TVS DIODE SOD-123W")[0]
+    assert discovery.fits(tvs, "P6KE100A 82V standoff TVS DO-15 Through Hole")[0]
+
+
+def test_short_query_fallback(conn):
+    lid, sup = _line(conn)
+    asked = []
+
+    def fetch(recipe, q):
+        asked.append(q)
+        if len(asked) == 1:
+            return _lcsc_raw(("X1", "JUNK", "Solid State Relay", 0.5))
+        return _lcsc_raw(("C1", "A470", "470uF 25V Aluminum Electrolytic", 0.05))
+
+    added, _ = discovery.run_job(conn, {"line_id": lid, "supplier_id": sup["LCSC"]["id"]}, fetch)
+    assert asked == ["Aluminum electrolytic 470 uF 16 V THT", "Aluminum electrolytic 470"] and added == 1

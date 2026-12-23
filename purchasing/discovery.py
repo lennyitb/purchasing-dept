@@ -53,14 +53,17 @@ _SCALE = {"p": 1e-12, "n": 1e-9, "u": 1e-6, "µ": 1e-6, "μ": 1e-6, "m": 1e-3, "
 _UNITS = {
     "capacitance": r"([pnuµμ])\s*F\b",
     "resistance": r"([kKM]?)\s*(?:ohms?\b|Ω)",
-    "voltage": r"([k]?)\s*V(?:DC|AC)?\b",
+    "voltage": r"([k]?)\s*V(?:DC|AC|C|RWM|BR)?\b",
     "current": r"([m]?)\s*A\b",
 }
 _MORE = re.compile(r"^\s*(?:or more|or higher|or above|min(?:imum)?\b|\+)", re.I)
 _AT_LEAST = re.compile(r"(?:≥|>=|at least)\s*$", re.I)
 _THREAD = re.compile(r"\bM(\d+(?:\.\d+)?)(?![\d.])")
 _THREAD_LEN = re.compile(r"\bM(\d+(?:\.\d+)?)\s*[x×*X]\s*(\d+(?:\.\d+)?)")
-_SMD = re.compile(r"surface mount|\bSMD\b|\bSMT\b|\b(?:0201|0402|0603|0805|1206|1210|2512)\b", re.I)
+_SMD = re.compile(
+    r"surface mount|\bSMD\b|\bSMT\b|\b(?:0201|0402|0603|0805|1206|1210|2512)\b|"
+    r"\b(?:SOT|SOD|DFN|QFN|WSON|SON|SOP|SOIC|SSOP|TSSOP|MSOP|SMA|SMB|SMC|SMAF|DO-214|LGA|BGA)",
+    re.I)
 
 
 def _values(text: str, kind: str) -> list[tuple[float, float]]:
@@ -172,7 +175,7 @@ def store_suggestions(conn, line: dict, supplier: dict, found: list[dict], need:
                 if cand["suggested"]:
                     kept.add(cand["id"])
             continue
-        text = " ".join([f.get("title", ""), f.get("description", ""), f.get("package", "")])
+        text = _text(f)
         if query and not relevant(query, text):
             continue
         ok, notes = fits(line, text)
@@ -236,9 +239,15 @@ def enqueue(conn, line_ids: list[int], max_age_hours: float = SEARCH_EVERY_HOURS
     return n
 
 
-def claim_job(conn) -> dict | None:
+def claim_job(conn, skip_suppliers=()) -> dict | None:
+    """The oldest queued job, leaving out suppliers that are paused."""
+    skip = list(skip_suppliers)
     with conn:
-        row = conn.execute("SELECT * FROM search_jobs WHERE status = 'queued' ORDER BY id LIMIT 1").fetchone()
+        row = conn.execute(
+            "SELECT * FROM search_jobs WHERE status = 'queued'"
+            f" AND supplier_id NOT IN ({', '.join('?' * len(skip))})"
+            " ORDER BY id LIMIT 1", skip
+        ).fetchone()
         if not row:
             return None
         conn.execute("UPDATE search_jobs SET status = 'running' WHERE id = ?", (row["id"],))
@@ -276,7 +285,18 @@ def run_job(conn, job: dict, fetch: Callable[[str, str], object], today: date | 
         return 0, ""
     recipe = RECIPES[supplier["recipe"]]
     found = recipe.discover(fetch(supplier["recipe"], query), line, today)
+    # Site searches choke on long queries: if nothing relevant came back, try
+    # the first three words (the part's kind, usually) unless the line has its
+    # own search terms.
+    short = " ".join(query.split()[:3])
+    if (short != query and not (line.get("search") or "").strip()
+            and not any(relevant(query, _text(f)) for f in found)):
+        found = recipe.discover(fetch(supplier["recipe"], short), line, today)
     return store_suggestions(conn, line, supplier, found, need_for(conn, line["id"]), query), query
+
+
+def _text(f: dict) -> str:
+    return " ".join([f.get("title", ""), f.get("description", ""), f.get("package", "")])
 
 
 def summary(conn) -> dict:

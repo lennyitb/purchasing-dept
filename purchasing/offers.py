@@ -213,10 +213,14 @@ def enqueue(conn, candidate_ids: list[int], max_age_hours: float = 24) -> int:
     return n
 
 
-def claim_job(conn) -> dict | None:
+def claim_job(conn, skip_suppliers=()) -> dict | None:
+    """The oldest queued job, leaving out suppliers that are paused."""
+    skip = list(skip_suppliers)
     with conn:
         row = conn.execute(
-            "SELECT * FROM price_jobs WHERE status = 'queued' ORDER BY id LIMIT 1"
+            "SELECT * FROM price_jobs WHERE status = 'queued'"
+            f" AND supplier_id NOT IN ({', '.join('?' * len(skip))})"
+            " ORDER BY id LIMIT 1", skip
         ).fetchone()
         if not row:
             return None

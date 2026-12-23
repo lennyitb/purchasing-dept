@@ -24,6 +24,7 @@ UA = ("Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) "
       "Chrome/127.0.0.0 Safari/537.36")
 REFRESH_EVERY = 3600
 PAUSE = (3.0, 7.0)  # seconds between lookups, to be polite
+BLOCKED_PAUSE = 6 * 3600  # a supplier that shows a bot check is left alone this long
 
 
 def wanted_candidates(conn) -> list[int]:
@@ -95,6 +96,12 @@ class Worker(threading.Thread):
         self.db_path = db_path
         self.stop_event = threading.Event()
         self.wake = threading.Event()
+        self.paused: dict[int, float] = {}  # supplier id -> resume time
+
+    def _maybe_pause(self, supplier_id: int, e: Exception) -> None:
+        if "bot check" in str(e):
+            self.paused[supplier_id] = time.time() + BLOCKED_PAUSE
+            log.warning("supplier %s showed a bot check: pausing it for %d h", supplier_id, BLOCKED_PAUSE // 3600)
 
     def run(self):
         conn = db.connect(self.db_path)
@@ -110,8 +117,10 @@ class Worker(threading.Thread):
                     if n or m:
                         log.info("queued %d price lookups, %d spec searches", n, m)
                     last_refresh = time.time()
-                job = offers.claim_job(conn)
-                search = None if job else discovery.claim_job(conn)
+                now = time.time()
+                skip = [s for s, until in self.paused.items() if until > now]
+                job = offers.claim_job(conn, skip)
+                search = None if job else discovery.claim_job(conn, skip)
                 if not job and not search:
                     self.wake.wait(30)
                     self.wake.clear()
@@ -123,6 +132,7 @@ class Worker(threading.Thread):
                     except Exception as e:  # one bad page shouldn't stop the queue
                         log.warning("lookup %s failed: %s", job["id"], e)
                         offers.finish_job(conn, job["id"], error=f"{type(e).__name__}: {e}")
+                        self._maybe_pause(job["supplier_id"], e)
                         browser.close()
                 else:
                     try:
@@ -131,6 +141,7 @@ class Worker(threading.Thread):
                     except Exception as e:
                         log.warning("search %s failed: %s", search["id"], e)
                         discovery.finish_job(conn, search["id"], error=f"{type(e).__name__}: {e}")
+                        self._maybe_pause(search["supplier_id"], e)
                         browser.close()
                 self.stop_event.wait(random.uniform(*PAUSE))
             except Exception:
