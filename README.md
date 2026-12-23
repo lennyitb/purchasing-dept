@@ -41,6 +41,14 @@ Built in four steps:
   runner-up and its gap, free-shipping top-up hints, and lines without a price.
   An optional need-by date drops offers that ship too slowly.
 
+## Alternatives, the picked part and swap effort
+
+Each line has the part **picked for the design** right now (`picked_candidate_id`, or none = undecided) and a list of alternatives. Each alternative can carry an **interchange level** against the pick: `drop-in`, `small` (same board; a value, setting or firmware changes), `board` (footprint, pinout or part count), `redesign`, or not judged, with a note, an evidence link and the pick it was judged against (a judgment goes out of date when the pick changes). Judging is a Claude's or a person's job.
+
+Once a week the worker **searches each supplier for every line's spec** (or the line's own `search` terms) and adds products that share the query's words and agree with the spec's values as **suggested** alternatives, cheapest first. Accept or reject them on the parts page; rejected ones aren't suggested again.
+
+Proposals use the pick, drop-ins, and accepted alternatives nobody has judged yet (flagged "not judged"). Suggestions and swaps that change the design are listed apart, under "Other options", with the total they would give. Pinned lines use only the pick.
+
 ## Model
 
 - **Project**: a thing you build, with a link to its source doc.
