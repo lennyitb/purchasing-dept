@@ -20,7 +20,7 @@ from pydantic import BaseModel
 from datetime import date
 
 from . import (
-    auth, db, designs, discovery, history, importer, mcp_server, oauth, offers, orders, pricing,
+    auth, carts as carts_mod, db, designs, discovery, history, importer, mcp_server, oauth, offers, orders, pricing,
     questions, store, worker, worklist,
 )
 
@@ -651,6 +651,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             "alt_suppliers": {x["id"]: x["name"] for x in offers.list_suppliers(conn)},
             "swaps": swaps,
             "cart_json": carts,
+            "cart_kinds": [carts_mod.kind(c["supplier"]) for c in prop.carts],
+            "fastadd": [carts_mod.fastadd_links(c) if carts_mod.kind(c["supplier"]) == "digikey" else []
+                        for c in prop.carts],
             "worth": [s for s in pricing.savings(conn) if s["saving"] is None or s["saving"] > 0],
             "searches": discovery.summary(conn),
             "need_by": need_by or "",
@@ -658,6 +661,35 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             "worker_on": app.state.worker is not None,
             "building": store.demand(conn)["building"],
         })
+
+    @app.get("/proposal/carts.csv")
+    def proposal_carts_csv(need_by: str | None = None, conn=Depends(get_conn)):
+        prop = pricing.propose(conn, parse_date(need_by))
+        return Response(carts_mod.all_carts_csv(prop.carts), media_type="text/csv",
+                        headers={"Content-Disposition": 'attachment; filename="carts.csv"'})
+
+    @app.get("/proposal/carts/{supplier_id}.csv")
+    def proposal_cart_csv(supplier_id: int, need_by: str | None = None, generic: bool = False,
+                          conn=Depends(get_conn)):
+        prop = pricing.propose(conn, parse_date(need_by))
+        cart = next((c for c in prop.carts if c["supplier"]["id"] == supplier_id), None)
+        if cart is None:
+            raise HTTPException(404, "that supplier has nothing in the current proposal")
+        name, text = carts_mod.csv_for(cart, generic)
+        return Response(text, media_type="text/csv",
+                        headers={"Content-Disposition": f'attachment; filename="{name}"'})
+
+    @app.get("/api/proposal/carts/{supplier_id}")
+    def api_proposal_cart(supplier_id: int, need_by: str | None = None, conn=Depends(get_conn)):
+        prop = pricing.propose(conn, parse_date(need_by))
+        cart = next((c for c in prop.carts if c["supplier"]["id"] == supplier_id), None)
+        if cart is None:
+            raise HTTPException(404, "that supplier has nothing in the current proposal")
+        name, text = carts_mod.csv_for(cart)
+        return {"supplier": cart["supplier"]["name"], "kind": carts_mod.kind(cart["supplier"]),
+                "items": carts_mod.items(cart), "csv_name": name, "csv": text,
+                "fastadd_links": carts_mod.fastadd_links(cart)
+                if carts_mod.kind(cart["supplier"]) == "digikey" else []}
 
     @app.post("/searches/refresh")
     def searches_refresh_form(conn=Depends(get_conn)):
@@ -705,6 +737,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         pack: int = Form(1),
         url: str = Form(""),
         ship_days: str = Form(""),
+        sku: str = Form(""),
         conn=Depends(get_conn),
     ):
         if pack < 1:
@@ -712,7 +745,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         cand = guard(store.get_candidate, conn, cand_id)
         guard(offers.create_offer, conn, cand_id, supplier_id, {
             "price_breaks": [[pack, price / pack]], "moq": pack, "multiple": pack,
-            "url": url, "match": "accepted", "source": "manual",
+            "url": url, "sku": sku.strip(), "match": "accepted", "source": "manual",
             "ship_days": int(ship_days) if ship_days.strip() else None,
             "match_note": f"Entered by hand: ${price:.2f} for {pack}." if pack > 1 else "Entered by hand.",
         })

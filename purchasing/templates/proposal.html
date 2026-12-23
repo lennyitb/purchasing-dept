@@ -49,6 +49,7 @@
   <div><span class="big">${{ '%.2f' % prop.total }}</span> total</div>
   <div class="muted">parts ${{ '%.2f' % prop.parts }} · shipping ${{ '%.2f' % prop.shipping }}{% if prop.tariff %} · tariff ${{ '%.2f' % prop.tariff }}{% endif %} · {{ prop.carts|length }} order{{ 's' if prop.carts|length != 1 }} · {{ prop.lines_priced }} of {{ prop.lines_total }} lines priced</div>
   {% if prop.designs %}<div>Uses {% for d in prop.designs %}<a href="/projects/{{ d.project_id }}#designs">{{ d.name }}</a>{{ ', ' if not loop.last }}{% endfor %}, which saves ${{ '%.2f' % prop.design_saving }}.</div>{% endif %}
+  <div class="small"><a href="/proposal/carts.csv{{ '?need_by=' ~ need_by if need_by }}">Download every cart as one CSV</a></div>
   {% if prop.runner_up %}<div class="muted">Next best: {{ prop.runner_up.suppliers|join(' + ') }} at ${{ '%.2f' % prop.runner_up.total }} (${{ '%.2f' % prop.runner_up.gap }} more).</div>{% endif %}
 </div>
 
@@ -98,6 +99,14 @@
   {% endfor %}
   </tbody>
 </table>
+{% set k = cart_kinds[loop.index0] %}{% set q = '?need_by=' ~ need_by if need_by else '' %}
+<p class="cart-export">
+  {% if k == 'digikey' %}{% for u in fastadd[loop.index0] %}<a class="button-link" href="{{ u }}" target="_blank" rel="noopener">Put {{ 'these' if loop.length == 1 else 'part ' ~ loop.index ~ ' of these' }} in your Digi-Key cart</a> {% endfor %}
+  {% elif k == 'lcsc' %}<a class="button-link" href="/proposal/carts/{{ cart.supplier.id }}.csv{{ q }}">CSV for LCSC's BOM upload</a> <a href="https://www.lcsc.com/bom" target="_blank" rel="noopener">open the upload page</a>
+  {% elif k == 'mouser' %}<a class="button-link" href="/proposal/carts/{{ cart.supplier.id }}.csv{{ q }}">CSV for Mouser's BOM tool</a> <a href="https://www.mouser.com/bom/" target="_blank" rel="noopener">open the BOM tool</a>
+  {% else %}<span class="muted small">{{ cart.supplier.name }} has no bulk cart upload: open each listing above.</span>{% endif %}
+  <a class="small" href="/proposal/carts/{{ cart.supplier.id }}.csv{{ q }}{{ '&' if q else '?' }}generic=1">Plain CSV</a>
+</p>
 <form method="post" action="/orders" class="inline-form ordered">
   <input type="hidden" name="cart" value="{{ cart_json[loop.index0] }}">
   <label>Order number <input name="reference"></label>

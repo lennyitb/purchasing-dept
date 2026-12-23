@@ -133,6 +133,7 @@ table.history ul { margin: 2px 0; padding-left: 1.1rem; }
 .question p { margin: .4rem 0; }
 form.ordered { margin: .6rem 0 0; }
 code.big { font-size: 1.1rem; user-select: all; }
+.cart-export { margin: 0.4rem 0; display: flex; gap: 0.8rem; align-items: center; flex-wrap: wrap; }
 textarea.long-edit { position: absolute; z-index: 50; box-sizing: border-box; height: 9.5em; padding: 4px 6px; font: inherit; line-height: 1.4; border: 1px solid var(--accent); border-radius: 4px; background: var(--input); color: var(--fg); box-shadow: 0 4px 16px var(--shadow); resize: both; }
 input.long-open { visibility: hidden; }
 /* The parts table: narrow enough to fit a laptop window. Long specs and notes
