@@ -2,18 +2,29 @@
 
 from __future__ import annotations
 
-from urllib.parse import quote
-
 from .common import norm, wants_tht
 
-SEARCH = "https://www.lcsc.com/search?q={}"
+HOME = "https://www.lcsc.com/"
+API = "https://wmsc.lcsc.com/ftps/wm/search/v3/global"
 MAX_OFFERS = 5
+
+# Ask LCSC's own search endpoint from inside its page, the way the site does.
+# (Reading the response of a page load fails when LCSC redirects a single hit
+# to its product page.)
+_JS = """async ([api, q]) => {
+  const r = await fetch(api, {method: 'POST', credentials: 'include',
+    headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({keyword: q, secondKeyword: '', brandIdList: [], catalogIdList: [],
+                          isStock: false, isAsianBrand: false, isDeals: false, isRohsCert: false})});
+  if (!r.ok) throw new Error('LCSC search answered ' + r.status);
+  return await r.json();
+}"""
 
 
 def fetch(page, query: str):
-    with page.expect_response(lambda r: "search/v3/global" in r.url, timeout=45000) as info:
-        page.goto(SEARCH.format(quote(query)), wait_until="domcontentloaded", timeout=45000)
-    return info.value.json()
+    if "lcsc.com" not in (page.url or ""):
+        page.goto(HOME, wait_until="domcontentloaded", timeout=45000)
+    return page.evaluate(_JS, [API, query])
 
 
 def _products(raw) -> list[dict]:
