@@ -2,29 +2,30 @@
 
 from __future__ import annotations
 
+import json
+
 from .common import norm, wants_tht
 
 HOME = "https://www.lcsc.com/"
 API = "https://wmsc.lcsc.com/ftps/wm/search/v3/global"
 MAX_OFFERS = 5
 
-# Ask LCSC's own search endpoint from inside its page, the way the site does.
-# (Reading the response of a page load fails when LCSC redirects a single hit
-# to its product page.)
-_JS = """async ([api, q]) => {
-  const r = await fetch(api, {method: 'POST', credentials: 'include',
-    headers: {'Content-Type': 'application/json'},
-    body: JSON.stringify({keyword: q, secondKeyword: '', brandIdList: [], catalogIdList: [],
-                          isStock: false, isAsianBrand: false, isDeals: false, isRohsCert: false})});
-  if (!r.ok) throw new Error('LCSC search answered ' + r.status);
-  return await r.json();
-}"""
+# Ask LCSC's own search endpoint with the browser's cookies, after a visit to
+# the site. (Reading the response of a page load fails when LCSC redirects a
+# single hit to its product page, and a fetch() from inside the page can hang
+# with no timeout.)
 
 
 def fetch(page, query: str):
     if "lcsc.com" not in (page.url or ""):
         page.goto(HOME, wait_until="domcontentloaded", timeout=45000)
-    return page.evaluate(_JS, [API, query])
+    r = page.request.post(API, timeout=30000, headers={"Content-Type": "application/json"},
+                          data=json.dumps({"keyword": query, "secondKeyword": "", "brandIdList": [],
+                                           "catalogIdList": [], "isStock": False, "isAsianBrand": False,
+                                           "isDeals": False, "isRohsCert": False}))
+    if not r.ok:
+        raise RuntimeError(f"LCSC search answered {r.status}")
+    return r.json()
 
 
 def _products(raw) -> list[dict]:
