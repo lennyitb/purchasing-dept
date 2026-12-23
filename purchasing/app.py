@@ -15,7 +15,9 @@ from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from pydantic import BaseModel
 
-from . import auth, db, importer, store
+from datetime import date
+
+from . import auth, db, importer, offers, pricing, store, worker
 
 HERE = Path(__file__).parent
 
@@ -123,6 +125,57 @@ class InventoryPatch(BaseModel):
     notes: str | None = None
 
 
+class OfferIn(BaseModel):
+    supplier_id: int
+    price_breaks: list[list[float]]  # [[qty, unit price], ...] in pieces and USD
+    sku: str = ""
+    title: str = ""
+    url: str = ""
+    moq: int | None = None
+    multiple: int = 1
+    stock: int | None = None
+    ship_days: int | None = None
+    package: str = ""
+    match: Literal["exact", "likely", "review", "accepted", "rejected"] = "accepted"
+    match_note: str = ""
+
+
+class OfferPatch(BaseModel):
+    price_breaks: list[list[float]] | None = None
+    sku: str | None = None
+    title: str | None = None
+    url: str | None = None
+    moq: int | None = None
+    multiple: int | None = None
+    stock: int | None = None
+    ship_days: int | None = None
+    match: Literal["exact", "likely", "review", "accepted", "rejected"] | None = None
+    match_note: str | None = None
+
+
+class SupplierIn(BaseModel):
+    name: str
+    url: str = ""
+    ship_days: int = 7
+    shipping_flat: float = 0
+    free_ship_over: float | None = None
+    tariff_pct: float = 0
+    high_risk: str = ""
+    notes: str = ""
+
+
+class SupplierPatch(BaseModel):
+    name: str | None = None
+    url: str | None = None
+    ship_days: int | None = None
+    shipping_flat: float | None = None
+    free_ship_over: float | None = None
+    tariff_pct: float | None = None
+    high_risk: str | None = None
+    notes: str | None = None
+    enabled: bool | None = None
+
+
 class Settings:
     def __init__(
         self,
@@ -138,6 +191,8 @@ class Settings:
         # PD_RESET_PASSWORD=1 forgets the stored password at startup, so a new
         # setup token is printed. Remove it again after setting a new password.
         self.reset_password = os.environ.get("PD_RESET_PASSWORD", "") == "1"
+        # PD_WORKER=1 runs the price worker (headless Chromium) inside the app.
+        self.worker = os.environ.get("PD_WORKER", "") == "1"
 
 
 OPEN_PATHS = ("/healthz", "/setup", "/login", "/static/")
@@ -201,6 +256,15 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         setup_token = secrets.token_urlsafe(18)
         print(f"No password set. Open /setup with setup token: {setup_token}", flush=True)
     app.state.setup_token = setup_token
+
+    app.state.worker = None
+    if settings.worker:
+        app.state.worker = worker.Worker(settings.db_path)
+        app.state.worker.start()
+
+    def wake_worker():
+        if app.state.worker:
+            app.state.worker.wake.set()
 
     @app.middleware("http")
     async def require_login(request: Request, call_next):
@@ -303,6 +367,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     @app.get("/", response_class=HTMLResponse)
     def parts_page(request: Request, conn=Depends(get_conn)):
         lines = store.all_lines(conn)
+        by_cand = offers.offers_by_candidate(conn)
+        for line in lines:
+            for c in line["candidates"]:
+                c["offers"] = by_cand.get(c["id"], [])
         return templates.TemplateResponse(
             request,
             "parts.html",
@@ -311,6 +379,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 "projects": store.list_projects(conn),
                 "categories": sorted({l["category"] for l in lines if l["category"]}),
                 "statuses": store.STATUSES,
+                "suppliers": offers.list_suppliers(conn),
             },
         )
 
@@ -386,6 +455,63 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     @app.get("/demand", response_class=HTMLResponse)
     def demand_page(request: Request, conn=Depends(get_conn)):
         return templates.TemplateResponse(request, "demand.html", {"d": store.demand(conn)})
+
+    def parse_date(s: str | None) -> date | None:
+        if not s:
+            return None
+        try:
+            return date.fromisoformat(s)
+        except ValueError:
+            raise HTTPException(400, "need_by must be a date like 2027-01-15")
+
+    @app.get("/proposal", response_class=HTMLResponse)
+    def proposal_page(request: Request, need_by: str | None = None, conn=Depends(get_conn)):
+        nb = parse_date(need_by)
+        return templates.TemplateResponse(request, "proposal.html", {
+            "prop": pricing.propose(conn, nb),
+            "need_by": need_by or "",
+            "jobs": offers.job_summary(conn),
+            "worker_on": app.state.worker is not None,
+            "building": store.demand(conn)["building"],
+        })
+
+    @app.post("/prices/refresh")
+    def prices_refresh_form(conn=Depends(get_conn)):
+        offers.enqueue(conn, worker.wanted_candidates(conn), max_age_hours=0)
+        wake_worker()
+        return RedirectResponse("/proposal", status_code=303)
+
+    @app.get("/suppliers", response_class=HTMLResponse)
+    def suppliers_page(request: Request, conn=Depends(get_conn)):
+        return templates.TemplateResponse(
+            request, "suppliers.html", {"suppliers": offers.list_suppliers(conn)}
+        )
+
+    @app.post("/suppliers")
+    def suppliers_create_form(name: str = Form(...), url: str = Form(""), conn=Depends(get_conn)):
+        guard(offers.create_supplier, conn, {"name": name, "url": url})
+        return RedirectResponse("/suppliers", status_code=303)
+
+    @app.post("/candidates/{cand_id}/offers")
+    def offer_create_form(
+        cand_id: int,
+        supplier_id: int = Form(...),
+        price: float = Form(...),
+        pack: int = Form(1),
+        url: str = Form(""),
+        ship_days: str = Form(""),
+        conn=Depends(get_conn),
+    ):
+        if pack < 1:
+            raise HTTPException(400, "pack must be at least 1")
+        cand = guard(store.get_candidate, conn, cand_id)
+        guard(offers.create_offer, conn, cand_id, supplier_id, {
+            "price_breaks": [[pack, price / pack]], "moq": pack, "multiple": pack,
+            "url": url, "match": "accepted", "source": "manual",
+            "ship_days": int(ship_days) if ship_days.strip() else None,
+            "match_note": f"Entered by hand: ${price:.2f} for {pack}." if pack > 1 else "Entered by hand.",
+        })
+        return RedirectResponse(f"/?open={cand['line_id']}#line-{cand['line_id']}", status_code=303)
 
     # ------------------------------------------------------------ JSON API
 
@@ -526,6 +652,79 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         except (importer.ImportError_, ValueError, KeyError) as e:
             raise HTTPException(400, str(e))
         return store.project_detail(conn, pid)
+
+    # ------------------------------------------------------------ pricing API
+
+    @app.get("/api/suppliers")
+    def api_suppliers(conn=Depends(get_conn)):
+        return offers.list_suppliers(conn)
+
+    @app.post("/api/suppliers", status_code=201)
+    def api_supplier_create(body: SupplierIn, conn=Depends(get_conn)):
+        sid = guard(offers.create_supplier, conn, body.model_dump())
+        return offers.get_supplier(conn, sid)
+
+    @app.patch("/api/suppliers/{supplier_id}")
+    def api_supplier_patch(supplier_id: int, body: SupplierPatch, conn=Depends(get_conn)):
+        guard(offers.update_supplier, conn, supplier_id, set_fields(body))
+        return offers.get_supplier(conn, supplier_id)
+
+    @app.get("/api/candidates/{cand_id}/offers")
+    def api_offers(cand_id: int, conn=Depends(get_conn)):
+        guard(store.get_candidate, conn, cand_id)
+        return offers.offers_by_candidate(conn, [cand_id]).get(cand_id, [])
+
+    @app.post("/api/candidates/{cand_id}/offers", status_code=201)
+    def api_offer_create(cand_id: int, body: OfferIn, conn=Depends(get_conn)):
+        data = body.model_dump(exclude={"supplier_id"})
+        data["source"] = "manual"
+        oid = guard(offers.create_offer, conn, cand_id, body.supplier_id, data)
+        return offers.get_offer(conn, oid)
+
+    @app.patch("/api/offers/{offer_id}")
+    def api_offer_patch(offer_id: int, body: OfferPatch, conn=Depends(get_conn)):
+        guard(offers.update_offer, conn, offer_id, set_fields(body))
+        return offers.get_offer(conn, offer_id)
+
+    @app.delete("/api/offers/{offer_id}", status_code=204)
+    def api_offer_delete(offer_id: int, conn=Depends(get_conn)):
+        guard(offers.delete_offer, conn, offer_id)
+
+    @app.post("/api/prices/refresh")
+    def api_prices_refresh(force: bool = True, conn=Depends(get_conn)):
+        n = offers.enqueue(conn, worker.wanted_candidates(conn), max_age_hours=0 if force else 24)
+        wake_worker()
+        return {"queued": n, "worker_running": app.state.worker is not None}
+
+    @app.get("/api/prices/status")
+    def api_prices_status(conn=Depends(get_conn)):
+        return {**offers.job_summary(conn), "worker_running": app.state.worker is not None}
+
+    @app.get("/api/proposal")
+    def api_proposal(need_by: str | None = None, conn=Depends(get_conn)):
+        p = pricing.propose(conn, parse_date(need_by))
+        return {
+            "total": round(p.total, 2), "parts": round(p.parts, 2),
+            "shipping": round(p.shipping, 2), "tariff": round(p.tariff, 2),
+            "lines_priced": p.lines_priced, "lines_total": p.lines_total,
+            "runner_up": p.runner_up,
+            "carts": [{
+                "supplier": c["supplier"]["name"], "subtotal": round(c["subtotal"], 2),
+                "shipping": c["shipping"], "tariff": round(c["tariff"], 2), "hint": c["hint"],
+                "lines": [{
+                    "project": r["item"]["project"], "function": r["item"]["function"],
+                    "need": r["item"]["to_buy"], "buy": r["option"].qty,
+                    "mpn": r["option"].candidate["mpn"],
+                    "description": r["option"].candidate["description"],
+                    "is_swap": r["option"].swap,
+                    "unit": r["option"].unit, "cost": round(r["option"].cost, 2),
+                    "url": r["option"].offer["url"], "high_risk": r["option"].high_risk,
+                    "match": r["option"].offer["match"], "note": r["option"].offer["match_note"],
+                } for r in c["rows"]],
+            } for c in p.carts],
+            "unpriced": [{"project": i["project"], "function": i["function"]} for i in p.unpriced],
+            "too_slow": [{"project": i["project"], "function": i["function"]} for i in p.too_slow],
+        }
 
     return app
 

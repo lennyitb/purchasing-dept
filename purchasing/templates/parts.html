@@ -91,9 +91,42 @@
               <button type="button" class="danger small" data-delete="{{ capi }}" aria-label="Delete candidate">✕</button>
             </td>
           </tr>
+          {% if c.offers and not c.rejected %}
+          <tr class="offers-row"><td></td><td colspan="6">
+            <ul class="offers">
+            {% for o in c.offers %}{% set b = o.price_breaks[0] %}
+              <li class="match-{{ o.match }}">
+                <b>{{ o.supplier }}</b>
+                {% if o.url %}<a href="{{ o.url }}" target="_blank" rel="noopener">{{ o.sku or 'listing' }}</a>{% else %}{{ o.sku }}{% endif %}
+                ${{ '%.4f' % b[1] if b[1] < 1 else '%.2f' % b[1] }} each{% if o.moq > 1 %}, min {{ o.moq }}{% endif %}{% if o.multiple > 1 and o.multiple != o.moq %}, ×{{ o.multiple }}{% endif %}{% if o.price_breaks|length > 1 %} ({{ o.price_breaks|length }} price breaks){% endif %}
+                {% if o.stock is not none %}· {{ '{:,}'.format(o.stock) }} in stock{% endif %}
+                {% if o.ship_days is not none %}· {{ o.ship_days }} d{% endif %}
+                {% if o.package %}· {{ o.package }}{% endif %}
+                <span class="tag m-{{ o.match }}">{{ {'exact':'exact match','likely':'pick in listing','review':'needs a look','accepted':'accepted','rejected':'rejected'}[o.match] }}</span>
+                {% if o.match_note %}<span class="muted small">{{ o.match_note }}</span>{% endif %}
+                {% if o.match in ('review', 'likely', 'exact') %}<button type="button" class="small plain" data-patch="/api/offers/{{ o.id }}" data-body='{"match": "accepted"}' {% if o.match != 'review' %}hidden{% endif %}>Accept</button>{% endif %}
+                {% if o.match != 'rejected' %}<button type="button" class="small plain" data-patch="/api/offers/{{ o.id }}" data-body='{"match": "rejected"}' title="Not this part: the proposal won't use it">Wrong part</button>
+                {% else %}<button type="button" class="small plain" data-patch="/api/offers/{{ o.id }}" data-body='{"match": "accepted"}'>Restore</button>{% endif %}
+                <span class="muted small">{{ o.source == 'manual' and 'by hand' or 'found ' ~ o.fetched_at[:10] }}</span>
+              </li>
+            {% endfor %}
+            </ul>
+          </td></tr>
+          {% endif %}
           {% endfor %}
           </tbody>
         </table>
+        {% if live %}
+        <form method="post" class="inline-form add-cand add-offer" data-offer-form>
+          <label>Price you found for <select name="candidate" aria-label="Part">{% for c in live %}<option value="{{ c.id }}">{{ c.mpn or c.description or c.manufacturer }}</option>{% endfor %}</select></label>
+          <label>at <select name="supplier_id">{% for s in suppliers %}<option value="{{ s.id }}">{{ s.name }}</option>{% endfor %}</select></label>
+          <label>$ <input name="price" type="number" step="0.0001" min="0" required class="qty"></label>
+          <label>for how many <input name="pack" type="number" min="1" value="1" class="qty"></label>
+          <label>days to ship <input name="ship_days" type="number" min="0" class="qty" placeholder="usual"></label>
+          <label class="grow">Link <input name="url" type="url" placeholder="https://"></label>
+          <button>Add price</button>
+        </form>
+        {% endif %}
         <form method="post" action="/lines/{{ l.id }}/candidates" class="inline-form add-cand">
           <label>MPN <input name="mpn"></label>
           <label>Maker <input name="manufacturer"></label>

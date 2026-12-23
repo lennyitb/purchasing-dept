@@ -1,0 +1,76 @@
+{% extends "base.html" %}
+{% set nav = 'proposal' %}
+{% block title %}Order proposal · Purchasing dept{% endblock %}
+{% block content %}
+<h1>Order proposal</h1>
+{% if not building %}
+<p class="muted">No variant is marked Build, so there's nothing to buy. Tick Build on a variant on its <a href="/projects">project page</a>.</p>
+{% else %}
+<form method="get" action="/proposal" class="inline-form">
+  <label>Need it by <input type="date" name="need_by" value="{{ need_by }}"></label>
+  <button>Update</button>
+  {% if need_by %}<a href="/proposal">clear date</a>{% endif %}
+</form>
+<p class="hint">The cheapest mix of parts and suppliers for every variant marked Build, shipping and tariff included. Any ranked alternative can be picked; swaps are marked. Building:
+{% for b in building %}<a class="tag build" href="/projects/{{ b.project_id }}">{{ b.project }} · {{ b.name }} × {{ b.build_qty }}</a> {% endfor %}</p>
+
+{% if prop.carts %}
+<div class="totals">
+  <div><span class="big">${{ '%.2f' % prop.total }}</span> total</div>
+  <div class="muted">parts ${{ '%.2f' % prop.parts }} · shipping ${{ '%.2f' % prop.shipping }}{% if prop.tariff %} · tariff ${{ '%.2f' % prop.tariff }}{% endif %} · {{ prop.carts|length }} order{{ 's' if prop.carts|length != 1 }} · {{ prop.lines_priced }} of {{ prop.lines_total }} lines priced</div>
+  {% if prop.runner_up %}<div class="muted">Next best: {{ prop.runner_up.suppliers|join(' + ') }} at ${{ '%.2f' % prop.runner_up.total }} (${{ '%.2f' % prop.runner_up.gap }} more).</div>{% endif %}
+</div>
+
+{% for cart in prop.carts %}
+<h2>{{ cart.supplier.name }} <span class="muted small">${{ '%.2f' % cart.subtotal }} + ${{ '%.2f' % cart.shipping }} shipping{% if cart.tariff %} + ${{ '%.2f' % cart.tariff }} tariff{% endif %}</span>
+{% if cart.high_risk %}<span class="tag risk">{{ cart.high_risk }} high risk</span>{% endif %}</h2>
+{% if cart.hint %}<p class="hint">💡 {{ cart.hint }}</p>{% endif %}
+<table class="grid">
+  <thead><tr><th>Project</th><th>For</th><th>Buy</th><th class="num">Need</th><th class="num">Qty</th><th class="num">Each</th><th class="num">Cost</th><th>Ships</th><th></th></tr></thead>
+  <tbody>
+  {% for r in cart.rows %}{% set o = r.option %}
+  <tr>
+    <td class="nowrap">{{ r.item.project }}</td>
+    <td><a href="/?open={{ r.item.line_id }}#line-{{ r.item.line_id }}">{{ r.item.function }}</a></td>
+    <td>
+      {% if o.offer.url %}<a href="{{ o.offer.url }}" target="_blank" rel="noopener">{{ o.candidate.mpn or o.candidate.description }}</a>{% else %}{{ o.candidate.mpn or o.candidate.description }}{% endif %}
+      {% if o.swap %}<span class="tag swap" title="Not your top pick ({{ r.item.mpn or 'first choice' }})">swap</span>{% endif %}
+      {% if o.high_risk %}<span class="tag risk" title="{{ cart.supplier.name }} is high risk for {{ r.item.category }}">high risk</span>{% endif %}
+      {% if o.offer.match == 'likely' %}<span class="tag" title="{{ o.offer.match_note }}">pick in listing</span>{% endif %}
+      {% if o.offer.match_note %}<div class="muted small">{{ o.offer.match_note }}</div>{% endif %}
+    </td>
+    <td class="num">{{ '%g' % r.item.to_buy }}</td>
+    <td class="num">{{ o.qty }}</td>
+    <td class="num">${{ '%.4f' % o.unit if o.unit < 1 else '%.2f' % o.unit }}</td>
+    <td class="num"><b>${{ '%.2f' % o.cost }}</b></td>
+    <td class="muted">{{ o.ship_days }} d</td>
+    <td class="muted small">{% if r.alternatives %}{{ r.alternatives }} other option{{ 's' if r.alternatives != 1 }}{% endif %}</td>
+  </tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% endfor %}
+{% else %}
+<p class="muted">No prices yet for any line that needs buying.</p>
+{% endif %}
+
+{% if prop.too_slow %}
+<h2>Can't arrive in time</h2>
+<p class="hint">Every price found for these ships too slowly for the date above.</p>
+<ul>{% for i in prop.too_slow %}<li>{{ i.project }}: <a href="/?open={{ i.line_id }}#line-{{ i.line_id }}">{{ i.function }}</a></li>{% endfor %}</ul>
+{% endif %}
+{% if prop.unpriced %}
+<h2>No price yet</h2>
+<p class="hint">The worker hasn't found a usable offer for these. Open one to accept a listing that needs a look, or enter a price by hand (Digi-Key, Mouser and McMaster block the robot).</p>
+<ul>{% for i in prop.unpriced %}<li>{{ i.project }}: <a href="/?open={{ i.line_id }}#line-{{ i.line_id }}">{{ i.function }}</a></li>{% endfor %}</ul>
+{% endif %}
+{% endif %}
+
+<h2>Price lookups</h2>
+<p class="muted">
+{% if worker_on %}The browser worker is running and refreshes prices daily on its own.{% else %}The browser worker is off (PD_WORKER isn't set), so only prices entered by hand count.{% endif %}
+Queued {{ jobs.counts.queued + jobs.counts.running }}, done {{ jobs.counts.done }}, failed {{ jobs.counts.error }}{% if jobs.last_done %}, last at {{ jobs.last_done }} UTC{% endif %}.
+</p>
+{% if jobs.recent_errors %}<details><summary class="muted">Recent failures</summary><ul class="muted small">{% for e in jobs.recent_errors %}<li>{{ e.supplier }} · {{ e.mpn or e.description }}: {{ e.error }}</li>{% endfor %}</ul></details>{% endif %}
+<form method="post" action="/prices/refresh"><button class="plain">Look up all prices again now</button></form>
+{% endblock %}

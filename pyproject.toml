@@ -6,7 +6,7 @@ build-backend = "setuptools.build_meta"
 name = "purchasing-dept"
 version = "0.1.0"
 description = "Cross-project parts ordering: one BOM store, every supplier, cheapest total order."
-requires-python = ">=3.11"
+requires-python = ">=3.10"
 dependencies = [
   "fastapi>=0.110",
   "uvicorn>=0.29",

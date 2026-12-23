@@ -103,6 +103,69 @@ MIGRATIONS: list[str] = [
     INSERT INTO candidates (line_id, rank, mpn, manufacturer, supplier_hint, source)
         SELECT id, 1, mpn, manufacturer, supplier_hint, 'bom' FROM lines WHERE mpn != '';
     """,
+    # 4: suppliers, offers and the price-lookup queue
+    """
+    CREATE TABLE suppliers (
+        id                  INTEGER PRIMARY KEY,
+        name                TEXT NOT NULL UNIQUE,
+        recipe              TEXT NOT NULL DEFAULT '',
+        url                 TEXT NOT NULL DEFAULT '',
+        ship_days           INTEGER NOT NULL DEFAULT 7,
+        shipping_flat       REAL NOT NULL DEFAULT 0,
+        free_ship_over      REAL,
+        tariff_pct          REAL NOT NULL DEFAULT 0,
+        high_risk           TEXT NOT NULL DEFAULT '',
+        notes               TEXT NOT NULL DEFAULT '',
+        enabled             INTEGER NOT NULL DEFAULT 1
+    );
+    INSERT INTO suppliers (name, recipe, url, ship_days, shipping_flat, free_ship_over, tariff_pct, high_risk, notes) VALUES
+      ('LCSC', 'lcsc', 'https://www.lcsc.com', 8, 20, NULL, 0, '',
+       'Shipping and tariff are rough guesses: set them from a real LCSC checkout.'),
+      ('AliExpress', 'aliexpress', 'https://www.aliexpress.us', 14, 0, NULL, 0, 'Electronics',
+       'Each listing comes from its own store; most ship free over $10 per store. ICs and modules carry counterfeit risk.'),
+      ('Digi-Key', '', 'https://www.digikey.com', 4, 6.99, 50, 0, '',
+       'Blocks the headless browser: prices entered by hand for now.'),
+      ('Mouser', '', 'https://www.mouser.com', 4, 7.99, 50, 0, '',
+       'Blocks the headless browser: prices entered by hand for now.'),
+      ('McMaster-Carr', '', 'https://www.mcmaster.com', 2, 8, NULL, 0, '', 'Prices entered by hand.'),
+      ('Amazon', '', 'https://www.amazon.com', 3, 0, NULL, 0, 'Electronics', 'Prices entered by hand.');
+
+    -- One way to buy a candidate. price_breaks is JSON [[qty, unit_price], ...]
+    -- in pieces and USD per piece. You buy at least moq pieces, in multiples of
+    -- `multiple`.
+    CREATE TABLE offers (
+        id            INTEGER PRIMARY KEY,
+        candidate_id  INTEGER NOT NULL REFERENCES candidates(id) ON DELETE CASCADE,
+        supplier_id   INTEGER NOT NULL REFERENCES suppliers(id) ON DELETE CASCADE,
+        sku           TEXT NOT NULL DEFAULT '',
+        title         TEXT NOT NULL DEFAULT '',
+        url           TEXT NOT NULL DEFAULT '',
+        price_breaks  TEXT NOT NULL,
+        moq           INTEGER NOT NULL DEFAULT 1,
+        multiple      INTEGER NOT NULL DEFAULT 1,
+        stock         INTEGER,
+        ship_days     INTEGER,
+        package       TEXT NOT NULL DEFAULT '',
+        match         TEXT NOT NULL DEFAULT 'exact' CHECK (match IN ('exact', 'likely', 'review', 'accepted', 'rejected')),
+        match_note    TEXT NOT NULL DEFAULT '',
+        source        TEXT NOT NULL DEFAULT 'manual',
+        fetched_at    TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+    );
+    CREATE INDEX offers_candidate ON offers(candidate_id);
+
+    CREATE TABLE price_jobs (
+        id            INTEGER PRIMARY KEY,
+        candidate_id  INTEGER NOT NULL REFERENCES candidates(id) ON DELETE CASCADE,
+        supplier_id   INTEGER NOT NULL REFERENCES suppliers(id) ON DELETE CASCADE,
+        status        TEXT NOT NULL DEFAULT 'queued'
+                      CHECK (status IN ('queued', 'running', 'done', 'error')),
+        error         TEXT NOT NULL DEFAULT '',
+        found         INTEGER NOT NULL DEFAULT 0,
+        created_at    TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        finished_at   TEXT
+    );
+    CREATE INDEX price_jobs_status ON price_jobs(status, id);
+    """,
 ]
 
 

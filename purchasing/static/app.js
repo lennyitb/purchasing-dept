@@ -32,7 +32,7 @@
 
   function valueOf(el) {
     if (el.type === "checkbox") return el.checked;
-    if (el.type === "number") return el.value === "" ? 0 : Number(el.value);
+    if (el.type === "number") return el.value === "" ? (el.dataset.nullable ? null : 0) : Number(el.value);
     return el.value;
   }
 
@@ -216,3 +216,10 @@ document.addEventListener("click", async (ev) => {
   });
   apply();
 })();
+
+// "Add price" forms post to the chosen candidate.
+document.addEventListener("submit", (ev) => {
+  const f = ev.target.closest("form[data-offer-form]");
+  if (!f) return;
+  f.action = `/candidates/${f.elements.candidate.value}/offers`;
+});
