@@ -19,4 +19,4 @@ def query_for(candidate: dict) -> str:
 
 
 def wants_tht(line: dict) -> bool:
-    return bool(_THT_WORDS.search(line.get("spec", ""))) and not line.get("footprint_free")
+    return bool(_THT_WORDS.search(line.get("spec") or "")) and not line.get("footprint_free")

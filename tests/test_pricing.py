@@ -132,3 +132,13 @@ def test_worker_job_and_queue(conn):
     again = [o for o in offers.offers_by_candidate(conn)[cand["1N5819"]] if o["sku"] == first["sku"]]
     assert again[0]["match"] == "rejected"
     assert offers.job_summary(conn)["counts"]["done"] == 6
+
+
+def test_lcsc_parse_tolerates_missing_description():
+    from purchasing.recipes import lcsc
+    raw = {"result": {"productSearchResultVO": {"productList": [{
+        "productCode": "C1", "productModel": "UVR1C471MPD", "productDescEn": None,
+        "productPriceList": [{"ladder": 1, "usdPrice": 0.1}],
+    }]}}}
+    offers = lcsc.parse(raw, {"mpn": "UVR1C471MPD"}, {"spec": "470 uF THT"})
+    assert offers and offers[0]["match"] == "exact"

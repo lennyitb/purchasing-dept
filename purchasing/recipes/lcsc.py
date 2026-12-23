@@ -48,8 +48,8 @@ def parse(raw, candidate: dict, line: dict, today=None) -> list[dict]:
         prices = [p for p in it.get("productPriceList") or [] if p.get("usdPrice") is not None]
         if not prices or it.get("isForeignOnsale") is False:
             continue
-        model = it.get("productModel", "")
-        desc = it.get("productDescEn", "")
+        model = it.get("productModel") or ""
+        desc = it.get("productDescEn") or ""
         match, note = "review", "Found by searching the description: check it fits."
         if mpn:
             if norm(model) == mpn:
