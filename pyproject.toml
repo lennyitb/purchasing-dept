@@ -16,6 +16,8 @@ dependencies = [
 
 [project.optional-dependencies]
 dev = ["pytest>=8", "httpx>=0.27"]
+# The price worker. Pin it to the Playwright version of the browsers you have.
+worker = ["playwright"]
 
 [project.scripts]
 purchasing-import = "purchasing.importer:main"
