@@ -1,0 +1,128 @@
+{% extends "base.html" %}
+{% set nav = 'parts' %}
+{% block title %}Parts · Purchasing dept{% endblock %}
+{% block content %}
+<div class="parts-head">
+  <h1>Parts</h1>
+  <span id="parts-count" class="muted"></span>
+  <button type="button" class="small plain" id="clear-filters">Clear filters</button>
+</div>
+<p class="hint">Every part from every project. Filter with the boxes under the headings, click a heading to sort. Parts you already have sit at the bottom until you sort another way. Click a part to see everything that fits; click a variant to add or remove the line from it.</p>
+<div class="scroll">
+<table class="grid lines" id="parts">
+  <thead>
+  <tr class="heads">
+    <th data-sort="project">Project</th>
+    <th data-sort="category">Category</th>
+    <th data-sort="function">Function</th>
+    <th data-sort="spec">Spec</th>
+    <th data-sort="qty" class="num">Qty</th>
+    <th data-sort="parts">Parts that fit (best first)</th>
+    <th data-sort="notes">Notes</th>
+    <th data-sort="status">Status</th>
+    <th data-sort="pinned" title="Pinned: only the top-ranked part will do">Pin</th>
+    <th data-sort="footprint_free" title="Footprint free: package and mount type may change too">FP free</th>
+    <th data-sort="variants">Variants</th>
+    <th></th>
+  </tr>
+  <tr class="filters">
+    <th><select data-filter="project" aria-label="Filter by project"><option value="">All</option>{% for p in projects %}<option>{{ p.name }}</option>{% endfor %}</select></th>
+    <th><select data-filter="category" aria-label="Filter by category"><option value="">All</option>{% for c in categories %}<option>{{ c }}</option>{% endfor %}</select></th>
+    <th><input data-filter="function" type="search" placeholder="filter" aria-label="Filter by function"></th>
+    <th><input data-filter="spec" type="search" placeholder="filter" aria-label="Filter by spec"></th>
+    <th></th>
+    <th><input data-filter="parts" type="search" placeholder="MPN, maker…" aria-label="Filter by part"></th>
+    <th><input data-filter="notes" type="search" placeholder="filter" aria-label="Filter by notes"></th>
+    <th><select data-filter="status" aria-label="Filter by status"><option value="">All</option><option value="order">Order</option><option value="skip">Skip</option><option value="have">Have it</option><option value="!have">Not Have it</option></select></th>
+    <th><select data-filter="pinned" aria-label="Filter pinned"><option value="">All</option><option value="1">Yes</option><option value="0">No</option></select></th>
+    <th><select data-filter="footprint_free" aria-label="Filter footprint free"><option value="">All</option><option value="1">Yes</option><option value="0">No</option></select></th>
+    <th><input data-filter="variants" type="search" placeholder="variant" aria-label="Filter by variant"></th>
+    <th></th>
+  </tr>
+  </thead>
+  {% for l in lines %}
+  {% set api = '/api/lines/' ~ l.id %}
+  {% set live = l.candidates|rejectattr('rejected')|list %}
+  <tbody class="line" id="line-{{ l.id }}" data-id="{{ l.id }}" data-pos="{{ loop.index }}" data-project="{{ l.project }}">
+    <tr class="status-{{ l.status }}">
+      <td class="nowrap"><a href="/projects/{{ l.project_id }}">{{ l.project }}</a></td>
+      <td><input class="cat" value="{{ l.category }}" data-api="{{ api }}" data-field="category" aria-label="Category"></td>
+      <td><input class="wide" value="{{ l.function }}" data-api="{{ api }}" data-field="function" aria-label="Function"></td>
+      <td><input class="wide" value="{{ l.spec }}" data-api="{{ api }}" data-field="spec" aria-label="Spec" placeholder="what it must do"></td>
+      <td class="num"><input type="number" min="0" step="any" class="qty" value="{{ '%g' % l.qty }}" data-api="{{ api }}" data-field="qty" aria-label="Qty per build"></td>
+      <td class="parts" data-text="{{ l.candidates|rejectattr('rejected')|map(attribute='mpn')|join(' ') }} {{ l.candidates|rejectattr('rejected')|map(attribute='manufacturer')|join(' ') }} {{ l.candidates|rejectattr('rejected')|map(attribute='description')|join(' ') }}">
+        <button type="button" class="toggle" data-toggle="cands-{{ l.id }}" aria-expanded="false" aria-controls="cands-{{ l.id }}">
+          <span class="caret">▸</span>
+          {% if live %}<b>{{ live[0].mpn or live[0].description or live[0].manufacturer }}</b>{% if live[0].mpn and live[0].manufacturer %} <span class="muted">{{ live[0].manufacturer }}</span>{% endif %}
+          {% if live|length > 1 %}<span class="tag">+{{ live|length - 1 }} alt</span>{% endif %}
+          {% else %}<span class="muted">none yet</span>{% endif %}
+        </button>
+      </td>
+      <td><input class="wide" value="{{ l.notes }}" data-api="{{ api }}" data-field="notes" aria-label="Notes"></td>
+      <td><select data-api="{{ api }}" data-field="status" aria-label="Status">
+        {% for s in statuses %}<option value="{{ s }}" {% if l.status == s %}selected{% endif %}>{{ {'order':'Order','have':'Have it','skip':'Skip'}[s] }}</option>{% endfor %}
+      </select></td>
+      <td><input type="checkbox" {% if l.pinned %}checked{% endif %} data-api="{{ api }}" data-field="pinned" aria-label="Pinned"></td>
+      <td><input type="checkbox" {% if l.footprint_free %}checked{% endif %} data-api="{{ api }}" data-field="footprint_free" aria-label="Footprint free"></td>
+      <td class="chips">{% for v in l.variants %}<button type="button" class="chip{{ ' on' if v.used }}" data-member="/api/variants/{{ v.id }}/lines/{{ l.id }}" aria-pressed="{{ 'true' if v.used else 'false' }}" title="{{ 'Used by' if v.used else 'Not used by' }} {{ v.name }}{{ ' (building)' if v.building }}">{{ v.name }}</button>{% else %}<a class="muted" href="/projects/{{ l.project_id }}">add a variant</a>{% endfor %}</td>
+      <td><button class="danger small" data-delete="{{ api }}" data-confirm="Delete line {{ l.function }}?" aria-label="Delete line">✕</button></td>
+    </tr>
+    <tr class="cands" id="cands-{{ l.id }}" hidden>
+      <td colspan="12">
+        <table class="grid inner">
+          <thead><tr><th class="num">#</th><th>MPN</th><th>Maker</th><th>What it is</th><th>Notes</th><th>From</th><th></th></tr></thead>
+          <tbody>
+          {% for c in l.candidates %}{% set capi = '/api/candidates/' ~ c.id %}
+          <tr class="{{ 'rejected' if c.rejected }}">
+            <td class="num">{{ '' if c.rejected else loop.index }}</td>
+            <td><input value="{{ c.mpn }}" data-api="{{ capi }}" data-field="mpn" aria-label="MPN"></td>
+            <td><input value="{{ c.manufacturer }}" data-api="{{ capi }}" data-field="manufacturer" aria-label="Maker"></td>
+            <td><input class="wide" value="{{ c.description }}" data-api="{{ capi }}" data-field="description" aria-label="What it is"></td>
+            <td><input class="wide" value="{{ c.notes }}" data-api="{{ capi }}" data-field="notes" aria-label="Notes"></td>
+            <td><span class="tag src-{{ c.source }}" title="{{ {'bom':'From your BOM','claude':'Suggested by Claude, not yet checked','manual':'Added by you','search':'Found by supplier search'}.get(c.source, c.source) }}">{{ {'bom':'your BOM','claude':'Claude','manual':'you','search':'search'}.get(c.source, c.source) }}</span></td>
+            <td class="actions">
+              {% if not c.rejected %}
+              <button type="button" class="small" data-move="{{ capi }}/move" data-delta="-1" aria-label="Rank higher" {% if loop.first %}disabled{% endif %}>↑</button>
+              <button type="button" class="small" data-move="{{ capi }}/move" data-delta="1" aria-label="Rank lower" {% if loop.index == live|length %}disabled{% endif %}>↓</button>
+              <button type="button" class="small plain" data-patch="{{ capi }}" data-body='{"rejected": true}' title="Doesn't fit: keep it listed so it isn't suggested again">Reject</button>
+              {% else %}
+              <button type="button" class="small plain" data-patch="{{ capi }}" data-body='{"rejected": false}'>Restore</button>
+              {% endif %}
+              <button type="button" class="danger small" data-delete="{{ capi }}" aria-label="Delete candidate">✕</button>
+            </td>
+          </tr>
+          {% endfor %}
+          </tbody>
+        </table>
+        <form method="post" action="/lines/{{ l.id }}/candidates" class="inline-form add-cand">
+          <label>MPN <input name="mpn"></label>
+          <label>Maker <input name="manufacturer"></label>
+          <label class="grow">What it is <input name="description"></label>
+          <button>Add alternative</button>
+        </form>
+      </td>
+    </tr>
+  </tbody>
+  {% endfor %}
+  <tbody id="no-match" hidden><tr><td colspan="12" class="muted">No parts match these filters.</td></tr></tbody>
+</table>
+</div>
+
+<h3 id="add-line">Add a part</h3>
+{% if projects %}
+<form method="post" action="/lines" class="inline-form">
+  <label>Project <select name="project_id" id="add-project">{% for p in projects %}<option value="{{ p.id }}">{{ p.name }}</option>{% endfor %}</select></label>
+  <label>Function <input name="function" required placeholder="what it's for"></label>
+  <label>Category <input name="category" list="categories"></label>
+  <datalist id="categories">{% for c in categories %}<option value="{{ c }}">{% endfor %}</datalist>
+  <label>Spec <input name="spec" placeholder="100 nF, ≥16 V, 0805"></label>
+  <label>Qty <input name="qty" type="number" min="0" step="any" value="1" class="qty"></label>
+  <label>First part: MPN <input name="mpn"></label>
+  <label>Maker <input name="manufacturer"></label>
+  <button>Add part</button>
+</form>
+<p class="hint">A new part goes into every variant of its project; click a variant to take it out.</p>
+{% else %}
+<p class="muted">Make a <a href="/projects">project</a> first.</p>
+{% endif %}
+{% endblock %}

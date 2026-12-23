@@ -1,0 +1,30 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "purchasing-dept"
+version = "0.1.0"
+description = "Cross-project parts ordering: one BOM store, every supplier, cheapest total order."
+requires-python = ">=3.11"
+dependencies = [
+  "fastapi>=0.110",
+  "uvicorn>=0.29",
+  "jinja2>=3.1",
+  "python-multipart>=0.0.9",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8", "httpx>=0.27"]
+
+[project.scripts]
+purchasing-import = "purchasing.importer:main"
+
+[tool.setuptools.packages.find]
+include = ["purchasing*"]
+
+[tool.setuptools.package-data]
+purchasing = ["templates/*.html", "static/*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

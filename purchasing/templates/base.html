@@ -1,0 +1,26 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{% block title %}Purchasing dept{% endblock %}</title>
+<link rel="stylesheet" href="/static/style.css">
+<script src="/static/app.js" defer></script>
+</head>
+<body>
+<header class="top">
+  <a class="brand" href="/">Purchasing dept</a>
+  <nav>
+    <a href="/" {% if nav == 'parts' %}aria-current="page"{% endif %}>Parts</a>
+    <a href="/projects" {% if nav == 'projects' %}aria-current="page"{% endif %}>Projects</a>
+    <a href="/inventory" {% if nav == 'inventory' %}aria-current="page"{% endif %}>Inventory</a>
+    <a href="/demand" {% if nav == 'demand' %}aria-current="page"{% endif %}>To buy</a>
+  </nav>
+  <span id="save-status" role="status" aria-live="polite"></span>
+  <form method="post" action="/logout" class="logout"><button class="link">Sign out</button></form>
+</header>
+<main>
+{% block content %}{% endblock %}
+</main>
+</body>
+</html>

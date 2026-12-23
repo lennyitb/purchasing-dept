@@ -1,0 +1,84 @@
+# Purchasing dept
+
+One place for every project's BOMs, and (soon) the cheapest way to buy them
+from anywhere on the web, shipping included.
+
+Design: [Parts ordering tool: design](https://claude.ai/artifact/BaCzg8wvEyqRXELMewQWPb).
+Built in four steps:
+
+1. **Store and editor** (this): projects, BOM variants, lines, inventory, a
+   "to buy" rollup, a JSON API, and the alarm clock BOM import.
+2. Pricing: a browser worker on the homelab that reads prices, stock and
+   shipping from any supplier site (LCSC, Digi-Key, AliExpress, Alibaba first).
+3. Specs and swaps: turn lines into testable specs and find cheaper parts that meet them.
+4. Optimizer and export: cheapest total landed cost, swap review, cart CSVs.
+
+## Pages
+
+- **Parts** (home): every part of every project in one table, a filter under each heading and click-to-sort headings. Parts you already have sit at the bottom by default. Filter the Project column to see one project; filters live in the address bar, so a view can be bookmarked.
+- **Projects**: notes and variants (which to build, how many).
+- **Inventory** and **To buy**.
+
+## Model
+
+- **Project**: a thing you build, with a link to its source doc.
+- **Line**: one thing the project needs: function, a loose **spec** (what it must
+  do), qty per build, and status **Order / Have it / Skip**. **Pin** means only
+  the top-ranked part will do; **FP free** means the footprint can change too
+  (breadboard builds).
+- **Candidates**: every part known to fit a line, ranked best first, from your
+  BOM, from you, from Claude (unverified) or, later, from supplier search.
+  Reject a candidate to keep it listed but out of the running. Generic listings
+  (an AliExpress assortment, say) are candidates too.
+- **Variant**: a full BOM made of some of the project's lines, so variants share
+  lines they have in common (VFD vs big OLED clock; USB-C vs 12 V tentacle).
+  Tick **Build** and set how many to put it on the shopping list. A variant can
+  override a line's qty.
+- **Inventory**: parts on hand across all projects. Items with an MPN are
+  subtracted from the shopping list.
+
+Lines never name a supplier, and a part is never ruled out for being out of stock somewhere: which supplier each part comes from is decided by the order proposal, from every ranked candidate.
+
+The SQLite database is the source of truth. Claude Docs BOMs are imported once.
+
+## Run
+
+```sh
+pip install -e '.[dev]'
+export PD_DB_PATH=purchasing.db        # default
+purchasing-import data/import/alarm-clock.json
+purchasing-import --alternatives data/import/alarm-clock-alternatives.json
+uvicorn --factory purchasing.app:create_app --reload
+pytest
+```
+
+Login is HTTP basic auth: any user name, one password. On first start with no
+password the app prints a one-time setup token to its log and serves only
+`/setup`, where you enter the token and choose the password (stored as a
+PBKDF2 hash in the database). `PD_PASSWORD` sets a fixed password instead, and
+`PD_AUTH=open` turns login off (only behind another auth layer; tests use it).
+`PD_DB_PATH` (or `DATABASE_PATH`) picks the database file.
+
+Docker: `docker build -t purchasing . && docker run -p 8000:8000 -v pd:/data -e PD_PASSWORD=... purchasing`.
+
+## API
+
+JSON under `/api` (interactive docs at `/docs`):
+
+| Method | Path | |
+|---|---|---|
+| GET, POST | `/api/projects` | list, create |
+| GET, PATCH, DELETE | `/api/projects/{id}` | full project with lines and variants |
+| POST | `/api/projects/{id}/lines` | add a line (goes into every variant unless `variant_ids` is given) |
+| PATCH, DELETE | `/api/lines/{id}` | |
+| POST | `/api/projects/{id}/variants` | |
+| PATCH, DELETE | `/api/variants/{id}` | |
+| GET, POST | `/api/lines/{id}/candidates` | ranked alternatives; POST takes an optional `rank` (1 = best) |
+| PUT | `/api/lines/{id}/candidates/order` | `{"ids": [...]}` best first |
+| PATCH, DELETE | `/api/candidates/{id}` | e.g. `{"rejected": true}` |
+| POST | `/api/candidates/{id}/move` | `{"delta": -1}` moves it up one |
+| PUT, DELETE | `/api/variants/{vid}/lines/{lid}` | add a line to a variant (optional `{"qty": n}` override), remove it |
+| GET, POST | `/api/inventory` | |
+| PATCH, DELETE | `/api/inventory/{id}` | |
+| GET | `/api/demand` | what the variants marked Build need |
+| POST | `/api/import?replace=false` | import a BOM in the format of `data/import/*.json` |

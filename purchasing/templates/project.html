@@ -1,0 +1,45 @@
+{% extends "base.html" %}
+{% set nav = 'projects' %}
+{% block title %}{{ p.name }} · Purchasing dept{% endblock %}
+{% block content %}
+<div class="project-head">
+  <input class="h1" value="{{ p.name }}" data-api="/api/projects/{{ p.id }}" data-field="name" aria-label="Project name">
+  <button class="danger small" data-delete="/api/projects/{{ p.id }}" data-confirm="Delete {{ p.name }} and all its lines and variants?" data-then="/projects">Delete project</button>
+</div>
+<div class="meta">
+  <label>Source doc <input type="url" value="{{ p.source_url }}" data-api="/api/projects/{{ p.id }}" data-field="source_url" placeholder="https://"></label>
+  {% if p.source_url %}<a href="{{ p.source_url }}" target="_blank" rel="noopener">open</a>{% endif %}
+</div>
+<textarea class="notes" rows="2" placeholder="Project notes" data-api="/api/projects/{{ p.id }}" data-field="notes">{{ p.notes }}</textarea>
+
+<h2>Variants</h2>
+<p class="hint">Each variant is a full BOM made of some of the project's parts. Pick which parts on the Parts page by clicking a variant's name in the Variants column. Tick <b>Build</b> and set how many to put a variant on the shopping list.</p>
+<table class="grid variants">
+  <thead><tr><th>Variant</th><th class="num">Lines</th><th>Build</th><th class="num">How many</th><th>Notes</th><th></th></tr></thead>
+  <tbody>
+  {% for v in p.variants %}
+  <tr>
+    <td><input value="{{ v.name }}" data-api="/api/variants/{{ v.id }}" data-field="name" aria-label="Variant name"></td>
+    <td class="num">{{ v.lines|length }}</td>
+    <td><input type="checkbox" {% if v.building %}checked{% endif %} data-api="/api/variants/{{ v.id }}" data-field="building" aria-label="Build {{ v.name }}"></td>
+    <td class="num"><input type="number" min="0" step="1" class="qty" value="{{ v.build_qty }}" data-api="/api/variants/{{ v.id }}" data-field="build_qty" aria-label="How many {{ v.name }}"></td>
+    <td><input class="wide" value="{{ v.notes }}" data-api="/api/variants/{{ v.id }}" data-field="notes" aria-label="Notes"></td>
+    <td><button class="danger small" data-delete="/api/variants/{{ v.id }}" data-confirm="Delete variant {{ v.name }}? Its lines stay in the project.">Delete</button></td>
+  </tr>
+  {% else %}
+  <tr><td colspan="6" class="muted">No variants yet. A project needs at least one to be built.</td></tr>
+  {% endfor %}
+  </tbody>
+</table>
+<form method="post" action="/projects/{{ p.id }}/variants" class="inline-form">
+  <label>New variant <input name="name" required></label>
+  <label>Start with the lines of
+    <select name="copy_from"><option value="">no lines</option>
+    {% for v in p.variants %}<option value="{{ v.id }}">{{ v.name }}</option>{% endfor %}
+    </select>
+  </label>
+  <button>Add variant</button>
+</form>
+
+<p><a class="button-link" href="/?project={{ p.name|urlencode }}">Show {{ p.name }}'s parts ({{ p.lines|length }}) →</a></p>
+{% endblock %}
