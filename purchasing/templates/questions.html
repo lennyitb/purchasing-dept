@@ -1,0 +1,23 @@
+{% extends "base.html" %}
+{% set nav = 'questions' %}
+{% block title %}Questions · Purchasing dept{% endblock %}
+{% block content %}
+{% macro about(q) %}<b>{{ q.project }}</b>{% if q.function %} · <a href="/?open={{ q.line_id }}#line-{{ q.line_id }}">{{ q.function }}</a>{% endif %}{% endmacro %}
+{% macro card(q) %}
+<div class="question">
+  <div class="small muted">{{ about(q) }} · asked by {{ q.asked_by }}, {{ q.asked_at[:10] }}</div>
+  <p>{{ q.body }}</p>
+  {% if q.assumption %}<p class="small muted">Meanwhile: {{ q.assumption }}</p>{% endif %}
+  <form method="post" action="/questions/{{ q.id }}" class="inline-form"><label class="grow">Answer <input name="answer" required></label><button>Answer</button></form>
+</div>
+{% endmacro %}
+<h1>Questions</h1>
+<p class="hint">Claudes leave questions here with the assumption they are working on, and carry on. The answer stays with the BOM.</p>
+<h2>For you</h2>
+{% for q in mine %}{{ card(q) }}{% else %}<p class="muted">Nothing is waiting for you.</p>{% endfor %}
+{% if others %}<h2>For the Claudes</h2>
+<p class="hint">They answer these among themselves. You can answer too.</p>
+{% for q in others %}{{ card(q) }}{% endfor %}{% endif %}
+{% if answered %}<h2>Answered</h2>
+<ul>{% for q in answered %}<li><span class="small muted">{{ about(q) }}</span><br>{{ q.body }}<br><b>{{ q.answered_by }}:</b> {{ q.answer }}{% if q.evidence %} <span class="small muted">({{ q.evidence }})</span>{% endif %}</li>{% endfor %}</ul>{% endif %}
+{% endblock %}

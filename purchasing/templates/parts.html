@@ -69,10 +69,11 @@
       <td><input type="checkbox" {% if l.pinned %}checked{% endif %} data-api="{{ api }}" data-field="pinned" aria-label="Pinned"></td>
       <td><input type="checkbox" {% if l.footprint_free %}checked{% endif %} data-api="{{ api }}" data-field="footprint_free" aria-label="Footprint free"></td>
       <td class="chips">{% for v in l.variants %}<button type="button" class="chip{{ ' on' if v.used }}" data-member="/api/variants/{{ v.id }}/lines/{{ l.id }}" aria-pressed="{{ 'true' if v.used else 'false' }}" title="{{ 'Used by' if v.used else 'Not used by' }} {{ v.name }}{{ ' (building)' if v.building }}">{{ v.name }}</button>{% else %}<a class="muted" href="/projects/{{ l.project_id }}">add a variant</a>{% endfor %}</td>
-      <td><button class="danger small" data-delete="{{ api }}" data-confirm="Delete line {{ l.function }}?" aria-label="Delete line">✕</button></td>
+      <td><button class="danger small" data-delete="{{ api }}" data-confirm="Take {{ l.function }} out of the BOM? You can put it back from the project page." aria-label="Archive line" title="Archive line">✕</button></td>
     </tr>
     <tr class="cands" id="cands-{{ l.id }}" hidden>
       <td colspan="12">
+        <p class="line-meta muted small"><label>On the schematic <input value="{{ l.refs }}" data-api="{{ api }}" data-field="refs" placeholder="C12, C13" aria-label="Reference designators"></label>{% if l.picked_reason %} Why this pick: {{ l.picked_reason }} ({{ l.picked_by }}).{% endif %} <a href="/history?line={{ l.id }}">History</a></p>
         <table class="grid inner">
           <thead><tr><th></th><th>MPN</th><th>Maker</th><th>What it is</th><th title="How hard it is to swap in for the picked part">Swap</th><th>Notes</th><th>From</th><th></th></tr></thead>
           <tbody>

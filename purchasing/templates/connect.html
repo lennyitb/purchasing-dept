@@ -1,0 +1,21 @@
+{% extends "base.html" %}
+{% set nav = 'claude' %}
+{% block title %}Claude · Purchasing dept{% endblock %}
+{% block content %}
+{% if pending %}
+<h1>Let {{ pending.name or 'Claude' }} in?</h1>
+<p>It will be able to read and change every BOM, alternative, order record and the inventory. It can't buy anything. Every change is in the history and can be undone.</p>
+<p>You will be sent back to <b>{{ pending.host }}</b>. Only allow this if you just started connecting it yourself.</p>
+<form method="post" action="/connect" class="inline-form"><input type="hidden" name="request" value="{{ token }}">
+  <button name="allow" value="yes">Allow</button><button name="allow" value="no" class="plain">Cancel</button></form>
+{% else %}
+<h1>Claude</h1>
+{% if token %}<p class="error">That sign-in request has expired. Start connecting again from Claude.</p>{% endif %}
+{% if url %}
+<p>Claudes in your other projects read and change their BOMs through this connector. Add it once, as a custom connector in <a href="https://claude.ai/customize/connectors" target="_blank" rel="noopener">Claude's connector settings</a>:</p>
+<p><code class="big">{{ url }}</code></p>
+<p>{{ count }} sign-in{{ 's' if count != 1 }} active.</p>
+{% if count %}<form method="post" action="/connect/end"><button class="danger">Sign every Claude out</button></form>{% endif %}
+{% else %}<p class="muted">The connector is off: PD_PUBLIC_URL isn't set.</p>{% endif %}
+{% endif %}
+{% endblock %}

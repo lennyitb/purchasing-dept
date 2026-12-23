@@ -47,6 +47,7 @@
         }
       } catch (e) { el.classList.add("invalid"); return; }
       el.classList.remove("invalid");
+      if (el.dataset.reload !== undefined) window.location.reload();
     } else if (el.dataset.member) {
       try {
         await send(el.checked ? "PUT" : "DELETE", el.dataset.member);

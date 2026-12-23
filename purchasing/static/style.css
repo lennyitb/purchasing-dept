@@ -113,3 +113,12 @@ tr.suggested td { background: #fffbea; }
 .tag.undecided, .tag.stale { background: #f1e3ff; color: #5a2a85; }
 .tag.lv-small { background: #e4efff; color: #1d4580; }
 .tag.lv-board, .tag.lv-redesign { background: #ffe4dc; color: #8a2f12; }
+.line-meta { margin: 0 0 6px; }
+.line-meta input { border: 1px solid var(--line) !important; background: var(--input) !important; width: 14rem !important; }
+.switch { display: inline-flex; gap: .4rem; align-items: center; font-weight: 600; }
+table.history td { vertical-align: top; padding: 8px 6px; }
+table.history ul { margin: 2px 0; padding-left: 1.1rem; }
+.question { border: 1px solid var(--line); border-radius: 8px; padding: .6rem 1rem .8rem; margin: .75rem 0; }
+.question p { margin: .4rem 0; }
+form.ordered { margin: .6rem 0 0; }
+code.big { font-size: 1.1rem; user-select: all; }

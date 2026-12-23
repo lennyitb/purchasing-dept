@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import json
 import os
 import secrets
 import sqlite3
+from contextlib import asynccontextmanager
 from pathlib import Path
 from urllib.parse import quote
 from typing import Literal
@@ -17,7 +19,10 @@ from pydantic import BaseModel
 
 from datetime import date
 
-from . import auth, db, discovery, importer, offers, pricing, store, worker
+from . import (
+    auth, db, designs, discovery, history, importer, mcp_server, oauth, offers, orders, pricing,
+    questions, store, worker, worklist,
+)
 
 HERE = Path(__file__).parent
 
@@ -33,6 +38,8 @@ class ProjectPatch(BaseModel):
     name: str | None = None
     notes: str | None = None
     source_url: str | None = None
+    claude_project: str | None = None
+    design_ok: bool | None = None
 
 class CandidateIn(BaseModel):
     mpn: str = ""
@@ -81,6 +88,8 @@ class LineIn(BaseModel):
     mpn: str = ""
     manufacturer: str = ""
     notes: str = ""
+    key: str = ""
+    refs: str = ""
     status: Literal["order", "have", "skip"] = "order"
     pinned: bool = False
     footprint_free: bool = False
@@ -101,6 +110,24 @@ class LinePatch(BaseModel):
     picked_candidate_id: int | None = None
     picked_reason: str | None = None
     picked_by: str | None = None
+    refs: str | None = None
+    archived: bool | None = None
+
+class DesignPatch(BaseModel):
+    name: str | None = None
+    summary: str | None = None
+    effort: Literal["small", "board", "redesign"] | None = None
+    status: Literal["wanted", "in progress", "ready", "adopted", "dropped"] | None = None
+    approved: bool | None = None
+    link: str | None = None
+
+class PurchasePatch(BaseModel):
+    status: Literal["placed", "arrived", "cancelled"] | None = None
+    reference: str | None = None
+    url: str | None = None
+    notes: str | None = None
+    shipping: float | None = None
+    tariff: float | None = None
 
 class VariantIn(BaseModel):
     name: str
@@ -191,12 +218,16 @@ class Settings:
         db_path: str | None = None,
         password: str | None = None,
         auth: str | None = None,
+        public_url: str | None = None,
     ):
         self.db_path = db_path or str(db.DEFAULT_DB_PATH)
         # A fixed password from the environment. Otherwise it is set once on /setup.
         self.password = password if password is not None else os.environ.get("PD_PASSWORD", "")
         # "required" (default) or "open" (no login; only behind another auth layer).
         self.auth = auth or os.environ.get("PD_AUTH", "required")
+        # Where the site is on the web (https://...). Turns on the MCP server at
+        # <public_url>/mcp, whose sign-in needs to know its own address.
+        self.public_url = (public_url or os.environ.get("PD_PUBLIC_URL", "")).rstrip("/")
         # PD_RESET_PASSWORD=1 forgets the stored password at startup, so a new
         # setup token is printed. Remove it again after setting a new password.
         self.reset_password = os.environ.get("PD_RESET_PASSWORD", "") == "1"
@@ -205,6 +236,9 @@ class Settings:
 
 
 OPEN_PATHS = ("/healthz", "/setup", "/login", "/static/")
+# Claude's side of the sign-in, and the MCP server, which checks its own tokens.
+MCP_PATHS = {"/mcp", "/authorize", "/token", "/register", "/revoke"}
+READ_METHODS = ("GET", "HEAD", "OPTIONS")
 SESSION_COOKIE = "pd_session"
 SESSION_DAYS = 90
 
@@ -212,7 +246,17 @@ SESSION_DAYS = 90
 def create_app(settings: Settings | None = None) -> FastAPI:
     settings = settings or Settings()
     conn = db.connect(settings.db_path)
-    app = FastAPI(title="Purchasing dept", version="0.1.0")
+    mcp = None  # set below, once the sign-in it uses exists
+
+    @asynccontextmanager
+    async def lifespan(_app):
+        if mcp is None:
+            yield
+            return
+        async with mcp.session_manager.run():
+            yield
+
+    app = FastAPI(title="Purchasing dept", version="0.2.0", lifespan=lifespan)
     app.state.conn = conn
     templates = Jinja2Templates(directory=HERE / "templates")
     app.mount("/static", StaticFiles(directory=HERE / "static"), name="static")
@@ -278,6 +322,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     @app.middleware("http")
     async def require_login(request: Request, call_next):
         path = request.url.path
+        request.state.actor = ("Lenny", "web")
+        if mcp is not None and (path in MCP_PATHS or path.startswith("/.well-known/oauth-")):
+            return await call_next(request)
         if settings.auth == "open" or path.startswith(OPEN_PATHS):
             return await call_next(request)
         if not password_set():
@@ -286,6 +333,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             return await call_next(request)
         # Scripts and Claude can send the password as HTTP basic auth.
         if password_ok(auth.basic_password(request.headers.get("authorization", ""))):
+            request.state.actor = ("API", "api")
             return await call_next(request)
         if path.startswith("/api/"):
             return Response('{"detail": "sign in required"}', status_code=401,
@@ -294,7 +342,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         return RedirectResponse(f"/login?next={quote(nxt)}", status_code=303)
 
     def safe_next(nxt: str) -> str:
-        return nxt if nxt.startswith("/") and not nxt.startswith("//") else "/"
+        return nxt if nxt.startswith("/") and not nxt.startswith(("//", "/\\")) else "/"
 
     @app.get("/login", response_class=HTMLResponse)
     def login_page(request: Request, next: str = "/"):
@@ -356,8 +404,14 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         app.state.setup_token = None
         return start_session(RedirectResponse("/", status_code=303), request)
 
-    def get_conn() -> sqlite3.Connection:
-        return app.state.conn
+    def get_conn(request: Request):
+        """A database session for this request, recording who it is for."""
+        actor = ("", "") if request.method in READ_METHODS else request.state.actor
+        c = db.session(settings.db_path, *actor)
+        try:
+            yield c
+        finally:
+            c.close()
 
     def guard(fn, *args):
         try:
@@ -421,7 +475,102 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     @app.get("/projects/{project_id}", response_class=HTMLResponse)
     def project_page(request: Request, project_id: int, conn=Depends(get_conn)):
         project = guard(store.project_detail, conn, project_id)
-        return templates.TemplateResponse(request, "project.html", {"p": project})
+        return templates.TemplateResponse(request, "project.html", {
+            "p": project,
+            "designs": [{**d, "may_start": designs.may_start(conn, d)}
+                        for d in designs.list_designs(conn, project_id)],
+            "questions": questions.list_questions(conn, project_id),
+            "archived": [l for l in store.archived_lines(conn) if l["project_id"] == project_id],
+        })
+
+    @app.patch("/api/designs/{design_id}")
+    def api_design_patch(request: Request, design_id: int, body: DesignPatch, conn=Depends(get_conn)):
+        mine = request.state.actor[1] == "web"
+        if body.approved is not None and not mine:
+            raise HTTPException(403, "only Lenny can approve a design, on the site")
+        guard(designs.update_design, conn, design_id, set_fields(body), mine, "you" if mine else "API")
+        return designs.get_design(conn, design_id)
+
+    @app.delete("/api/designs/{design_id}", status_code=204)
+    def api_design_delete(design_id: int, conn=Depends(get_conn)):
+        guard(designs.delete_design, conn, design_id)
+
+    @app.post("/designs/want")
+    def design_want_form(candidate_id: int = Form(...), conn=Depends(get_conn)):
+        """Lenny wants an alternative designed in: that is the go-ahead, too."""
+        c = guard(store.get_candidate, conn, candidate_id)
+        line = store.get_line(conn, c["line_id"])
+        if c["interchange"] not in designs.EFFORTS:
+            raise HTTPException(400, "judge its swap effort first")
+        with conn:
+            did = guard(designs.create_design, conn, line["project_id"], {
+                "name": f"{worklist.part(c)} for {line['function']}", "effort": c["interchange"],
+                "summary": c["interchange_note"], "approved": True})
+            guard(designs.set_changes, conn, did, [
+                {"line_id": line["id"], "action": "swap", "candidate_id": c["id"]}])
+        return RedirectResponse(f"/projects/{line['project_id']}#designs", status_code=303)
+
+    # ------------------------------------------------------------ history
+
+    @app.get("/history", response_class=HTMLResponse)
+    def history_page(request: Request, project: int | None = None, line: int | None = None,
+                     before: int | None = None, error: str = "", conn=Depends(get_conn)):
+        sets = history.recent(conn, 51, before, project, line)
+        return templates.TemplateResponse(request, "history.html", {
+            "sets": sets[:50], "more": sets[49]["id"] if len(sets) > 50 else None, "error": error,
+            "projects": store.list_projects(conn), "project": project,
+            "line": guard(store.get_line, conn, line) if line else None,
+        })
+
+    @app.post("/history/{change_id}/undo")
+    def history_undo(request: Request, change_id: int, conn=Depends(get_conn)):
+        try:
+            history.undo(conn, change_id, *request.state.actor)
+        except LookupError:
+            raise HTTPException(404, f"change {change_id}")
+        except (history.Conflict, sqlite3.IntegrityError) as e:
+            return RedirectResponse(f"/history?error={quote(f'Not undone: {e}.')}", status_code=303)
+        return RedirectResponse("/history", status_code=303)
+
+    # ------------------------------------------------------------ questions
+
+    @app.get("/questions", response_class=HTMLResponse)
+    def questions_page(request: Request, conn=Depends(get_conn)):
+        qs = questions.list_questions(conn, open_only=False)
+        return templates.TemplateResponse(request, "questions.html", {
+            "mine": [q for q in qs if not q["answered_at"] and q["for_whom"] == "lenny"],
+            "others": [q for q in qs if not q["answered_at"] and q["for_whom"] != "lenny"],
+            "answered": [q for q in reversed(qs) if q["answered_at"]][:30],
+        })
+
+    @app.post("/questions/{question_id}")
+    def question_answer_form(request: Request, question_id: int, answer: str = Form(...), conn=Depends(get_conn)):
+        actor, kind = request.state.actor
+        guard(questions.answer, conn, question_id, answer, actor, "", kind == "web")
+        return RedirectResponse("/questions", status_code=303)
+
+    # ------------------------------------------------------------ orders
+
+    @app.get("/orders", response_class=HTMLResponse)
+    def orders_page(request: Request, conn=Depends(get_conn)):
+        return templates.TemplateResponse(request, "orders.html", {"orders": orders.list_orders(conn)})
+
+    @app.post("/orders")
+    def order_create_form(cart: str = Form(...), reference: str = Form(""), conn=Depends(get_conn)):
+        """Lenny bought one supplier's part of the proposal, as shown on the page."""
+        try:
+            data = json.loads(cart)
+            items = data.pop("items")
+        except (ValueError, KeyError, AttributeError):
+            raise HTTPException(400, "not an order")
+        guard(orders.create_order, conn, {**data, "reference": reference}, items)
+        return RedirectResponse("/orders", status_code=303)
+
+    @app.patch("/api/orders/{order_id}")
+    def api_order_patch(order_id: int, body: PurchasePatch, conn=Depends(get_conn)):
+        with conn:
+            guard(orders.update_order, conn, order_id, set_fields(body))
+        return orders.get_order(conn, order_id)
 
     @app.post("/lines")
     def lines_create_form(
@@ -490,13 +639,19 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         nb = parse_date(need_by)
         prop = pricing.propose(conn, nb)
         alt = pricing.propose(conn, nb, include_others=True)
-        swaps = [r for c in alt.carts for r in c["rows"]
-                 if not pricing.usable(r["option"].candidate, r["item"]["picked_candidate_id"])]
+        swaps = pricing.others(alt)
+        carts = [json.dumps({
+            "supplier": c["supplier"]["name"], "shipping": round(c["shipping"], 2), "tariff": round(c["tariff"], 2),
+            "items": [{"line_id": r["item"]["line_id"], "candidate_id": r["option"].candidate["id"],
+                       "qty": r["option"].qty, "unit_price": r["option"].unit} for r in c["rows"]],
+        }) for c in prop.carts]
         return templates.TemplateResponse(request, "proposal.html", {
             "prop": prop,
             "alt": alt if swaps else None,
             "alt_suppliers": {x["id"]: x["name"] for x in offers.list_suppliers(conn)},
             "swaps": swaps,
+            "cart_json": carts,
+            "worth": [s for s in pricing.savings(conn) if s["saving"] is None or s["saving"] > 0],
             "searches": discovery.summary(conn),
             "need_by": need_by or "",
             "jobs": offers.job_summary(conn),
@@ -582,7 +737,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         return guard(store.project_detail, conn, project_id)
 
     @app.patch("/api/projects/{project_id}")
-    def api_project_patch(project_id: int, body: ProjectPatch, conn=Depends(get_conn)):
+    def api_project_patch(request: Request, project_id: int, body: ProjectPatch, conn=Depends(get_conn)):
+        if body.design_ok is not None and request.state.actor[1] != "web":
+            raise HTTPException(403, "only Lenny can change this switch, on the site")
         guard(store.update_project, conn, project_id, set_fields(body))
         return store.project_detail(conn, project_id)
 
@@ -606,7 +763,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     @app.delete("/api/lines/{line_id}", status_code=204)
     def api_line_delete(line_id: int, conn=Depends(get_conn)):
-        guard(store.delete_line, conn, line_id)
+        guard(store.archive_line, conn, line_id)
 
     @app.get("/api/lines/{line_id}/candidates")
     def api_candidates(line_id: int, conn=Depends(get_conn)):
@@ -755,12 +912,12 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     def api_proposal(need_by: str | None = None, conn=Depends(get_conn)):
         p = pricing.propose(conn, parse_date(need_by))
         alt = pricing.propose(conn, parse_date(need_by), include_others=True)
-        swaps = [r for c in alt.carts for r in c["rows"]
-                 if not pricing.usable(r["option"].candidate, r["item"]["picked_candidate_id"])]
+        swaps = pricing.others(alt)
         return {
             "total": round(p.total, 2), "parts": round(p.parts, 2),
             "shipping": round(p.shipping, 2), "tariff": round(p.tariff, 2),
             "lines_priced": p.lines_priced, "lines_total": p.lines_total,
+            "alternative_designs": [d["name"] for d in p.designs], "designs_save": round(p.design_saving, 2),
             "runner_up": p.runner_up,
             "carts": [{
                 "supplier": c["supplier"]["name"], "subtotal": round(c["subtotal"], 2),
@@ -794,5 +951,32 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             } if swaps else None,
         }
 
-    return app
+    # ------------------------------------------------------------ Claude
 
+    provider = None
+    if settings.public_url:
+        provider = oauth.Provider(settings.db_path, settings.public_url, session_key)
+
+    @app.get("/connect", response_class=HTMLResponse)
+    def connect_page(req: Request, request: str = "", conn=Depends(get_conn)):
+        return templates.TemplateResponse(req, "connect.html", {
+            "token": request, "pending": provider.pending(conn, request) if provider and request else None,
+            "url": provider and provider.resource, "count": provider.connections(conn) if provider else 0,
+        }, headers={"X-Frame-Options": "DENY", "Referrer-Policy": "no-referrer"})
+
+    @app.post("/connect")
+    def connect_submit(request: str = Form(...), allow: str = Form(""), conn=Depends(get_conn)):
+        to = provider.decide(conn, request, allow == "yes") if provider else None
+        return RedirectResponse(to or f"/connect?request={quote(request)}", status_code=303)
+
+    @app.post("/connect/end")
+    def connect_end(conn=Depends(get_conn)):
+        if provider:
+            provider.disconnect_all(conn)
+        return RedirectResponse("/connect", status_code=303)
+
+    if provider:
+        mcp = mcp_server.create(settings.db_path, settings.public_url, provider, wake_worker)
+        app.mount("/", mcp_server.asgi(mcp, settings.public_url))
+    app.state.mcp = mcp
+    return app

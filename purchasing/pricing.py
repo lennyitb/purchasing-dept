@@ -13,10 +13,13 @@ import math
 from dataclasses import dataclass, field
 from datetime import date, timedelta
 
+from . import designs as designs_mod
 from . import offers as offers_mod
 from . import store
 
 MAX_SUPPLIERS = 14  # 2^14 sets is still quick
+MAX_DESIGNS = 5  # every mix of ready designs is priced
+DESIGN_LEVELS = ("small", "board", "redesign")
 
 
 def unit_price(breaks: list[list[float]], qty: int) -> float:
@@ -87,6 +90,8 @@ class Proposal:
     need_by: date | None = None
     lines_priced: int = 0
     lines_total: int = 0
+    designs: list[dict] = field(default_factory=list)  # alternative designs it uses
+    design_saving: float = 0.0  # what they save against the picks
 
 
 def _cost(assign: dict[int, Option], suppliers: dict[int, dict]):
@@ -116,13 +121,67 @@ def usable(c: dict, pick: int | None) -> bool:
 
 
 def propose(conn, need_by: date | None = None, today: date | None = None,
-            include_others: bool = False) -> Proposal:
-    """The cheapest order. With include_others, every live candidate counts:
-    suggestions and swaps that change the design too."""
+            include_others: bool = False, build: dict[int, int] | None = None) -> Proposal:
+    """The cheapest order, trying every mix of alternative designs that are
+    ready. With include_others, every live candidate counts: suggestions and
+    swaps that change the design too. build: see store.demand."""
+    base = _propose(conn, need_by, today, include_others, build=build)
+    best, missing = base, {i["line_id"] for i in base.unpriced + base.too_slow}
+    ready = designs_mod.ready(conn)[:MAX_DESIGNS]
+    for r in range(1, len(ready) + 1):
+        for some in itertools.combinations(ready, r):
+            lines = [c["line_id"] for d in some for c in d["changes"]]
+            if len(lines) != len(set(lines)):
+                continue  # two designs that change the same line
+            p = _propose(conn, need_by, today, include_others, build=build, designs=some)
+            # A design whose new parts have no price only looks cheap.
+            if ({i["line_id"] for i in p.unpriced + p.too_slow} <= missing
+                    and p.total < best.total - 0.005):
+                best = p
+    if best is not base:
+        best.design_saving = base.total - best.total
+    return best
+
+
+def others(prop: Proposal) -> list[dict]:
+    """The rows of an include_others proposal that a normal one wouldn't use."""
+    return [r for c in prop.carts for r in c["rows"]
+            if not r["item"]["design"] and not usable(r["option"].candidate, r["item"]["picked_candidate_id"])]
+
+
+def savings(conn) -> list[dict]:
+    """What each alternative that needs design work would save on the current
+    order, best first. saving is None when it would price a line that has no
+    price today."""
+    base = propose(conn)
+    unpriced = {i["line_id"] for i in base.unpriced + base.too_slow}
+    offered = {r[0] for r in conn.execute(
+        f"SELECT DISTINCT candidate_id FROM offers WHERE match IN ({', '.join('?' * len(offers_mod.USABLE))})",
+        offers_mod.USABLE)}
+    out = []
+    for item in store.demand(conn, base.designs)["items"]:
+        if item["to_buy"] <= 0 or item["pinned"] or item["design"]:
+            continue
+        for c in store.list_candidates(conn, item["line_id"]):
+            lv = level(c, item["picked_candidate_id"])
+            if c["rejected"] or c["id"] not in offered or lv not in DESIGN_LEVELS:
+                continue
+            p = _propose(conn, designs=base.designs, extra={c["id"]})
+            if not any(r["option"].candidate["id"] == c["id"] for cart in p.carts for r in cart["rows"]):
+                continue
+            fills = item["line_id"] in unpriced
+            out.append({"item": item, "candidate": c, "effort": lv,
+                        "saving": None if fills else round(base.total - p.total, 2)})
+    return sorted(out, key=lambda x: -(x["saving"] or 0))
+
+
+def _propose(conn, need_by: date | None = None, today: date | None = None,
+             include_others: bool = False, build: dict[int, int] | None = None,
+             designs=(), extra: frozenset | set = frozenset()) -> Proposal:
     today = today or date.today()
     suppliers = {s["id"]: s for s in offers_mod.list_suppliers(conn) if s["enabled"]}
-    items = [i for i in store.demand(conn)["items"] if i["to_buy"] > 0]
-    prop = Proposal(need_by=need_by, lines_total=len(items))
+    items = [i for i in store.demand(conn, designs, build)["items"] if i["to_buy"] > 0]
+    prop = Proposal(need_by=need_by, lines_total=len(items), designs=list(designs))
 
     cands: dict[int, list[dict]] = {}
     for c in conn.execute(
@@ -137,10 +196,12 @@ def propose(conn, need_by: date | None = None, today: date | None = None,
         pick = item["picked_candidate_id"]
         listed = [c for c in line_cands if not c["suggested"]]
         top_id = pick if pick is not None else (listed[0]["id"] if listed else None)
-        if item["pinned"]:
+        if item["only_candidate_id"] is not None:
+            line_cands = [c for c in line_cands if c["id"] == item["only_candidate_id"]]
+        elif item["pinned"]:
             line_cands = [c for c in listed if c["id"] == top_id]
         elif not include_others:
-            line_cands = [c for c in line_cands if usable(c, pick)]
+            line_cands = [c for c in line_cands if usable(c, pick) or c["id"] in extra]
         opts, slow = [], False
         for c in line_cands:
             for off in all_offers.get(c["id"], []):
@@ -157,7 +218,7 @@ def propose(conn, need_by: date | None = None, today: date | None = None,
                 lv = level(c, pick)
                 opts.append(Option(item["line_id"], sup["id"], c, off, b[0], b[1], b[2], days,
                                    offers_mod.high_risk(sup, item["category"]), c["id"] != top_id,
-                                   lv, c["id"] != top_id and lv == ""))
+                                   lv, c["id"] != top_id and lv == "" and not item["design"]))
         if opts:
             options[item["line_id"]] = opts
         elif slow:
