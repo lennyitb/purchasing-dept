@@ -62,6 +62,10 @@ This app is the single source of truth for BOMs. Claudes in other projects read 
 - **Alternative designs**: a set of line changes (swap, add, remove) plus a link to the work, `wanted` → `in progress` → `ready` → `adopted`. Ready ones are tried in every order proposal. Small changes may start freely; board changes and redesigns wait for you unless that project's switch is on.
 - **Lines are archived**, not deleted, and can be put back from the project page.
 
+## Cart exports
+
+Each supplier's cart on the order proposal page comes with a way to fill that supplier's real cart without retyping: **Digi-Key** gets FastAdd links that put the parts straight in your cart (it wants Digi-Key part numbers, so enter "their part no." with a hand-entered price; otherwise the manufacturer part number is sent), **LCSC** and **Mouser** get CSVs laid out for their BOM upload tools, and every cart has a plain CSV with links. `/proposal/carts.csv` has every cart in one file, and `/api/proposal/carts/{supplier_id}` returns the same for scripts. Nothing signs in or checks out.
+
 ## Model
 
 - **Project**: a thing you build, with a link to its source doc.
