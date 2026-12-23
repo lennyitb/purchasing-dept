@@ -10,6 +10,8 @@ import os
 import sqlite3
 from pathlib import Path
 
+from . import history
+
 DEFAULT_DB_PATH = Path(
     os.environ.get("PD_DB_PATH") or os.environ.get("DATABASE_PATH") or "purchasing.db"
 )
@@ -203,23 +205,185 @@ MIGRATIONS: list[str] = [
     UPDATE lines SET picked_by = 'BOM import', picked_at = CURRENT_TIMESTAMP
      WHERE picked_candidate_id IS NOT NULL;
     """,
+    # 6: change history, alternative designs, questions, orders, Claude sign-in
+    """
+    ALTER TABLE projects ADD COLUMN claude_project TEXT NOT NULL DEFAULT '';
+    -- 1: Claudes may start board changes and redesigns without asking first.
+    ALTER TABLE projects ADD COLUMN design_ok INTEGER NOT NULL DEFAULT 0;
+
+    -- key: a stable name, so re-sending a BOM updates lines instead of adding
+    -- them again. refs: reference designators on the schematic ("C12, C13").
+    ALTER TABLE lines ADD COLUMN key TEXT NOT NULL DEFAULT '';
+    ALTER TABLE lines ADD COLUMN refs TEXT NOT NULL DEFAULT '';
+    ALTER TABLE lines ADD COLUMN archived INTEGER NOT NULL DEFAULT 0;
+    -- The pick that alternatives were last searched for by a Claude.
+    ALTER TABLE lines ADD COLUMN sourced_for INTEGER;
+    ALTER TABLE lines ADD COLUMN sourced_at TEXT;
+    CREATE UNIQUE INDEX lines_key ON lines(project_id, key) WHERE key != '';
+
+    -- Parts that arrived for a line, for parts without an MPN to match on.
+    ALTER TABLE inventory ADD COLUMN line_id INTEGER REFERENCES lines(id) ON DELETE SET NULL;
+
+    -- One changeset per action (a click, a tool call), holding every row it
+    -- touched. Filled by the triggers in history.py.
+    CREATE TABLE changesets (
+        id          INTEGER PRIMARY KEY,
+        token       TEXT NOT NULL UNIQUE,
+        at          TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        actor       TEXT NOT NULL,
+        kind        TEXT NOT NULL,
+        reason      TEXT NOT NULL DEFAULT '',
+        approval    TEXT NOT NULL DEFAULT '',
+        undoes      INTEGER REFERENCES changesets(id),
+        undone_by   INTEGER REFERENCES changesets(id)
+    );
+    CREATE TABLE changes (
+        id          INTEGER PRIMARY KEY,
+        changeset   TEXT NOT NULL REFERENCES changesets(token) DEFERRABLE INITIALLY DEFERRED,
+        tbl         TEXT NOT NULL,
+        row_id      TEXT NOT NULL,
+        op          TEXT NOT NULL CHECK (op IN ('insert', 'update', 'delete')),
+        before      TEXT,
+        after       TEXT
+    );
+    CREATE INDEX changes_row ON changes(tbl, row_id, id);
+    CREATE INDEX changes_set ON changes(changeset, id);
+
+    -- Work that makes a harder alternative usable: a set of line changes.
+    CREATE TABLE designs (
+        id          INTEGER PRIMARY KEY,
+        project_id  INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+        name        TEXT NOT NULL,
+        summary     TEXT NOT NULL DEFAULT '',
+        effort      TEXT NOT NULL CHECK (effort IN ('small', 'board', 'redesign')),
+        status      TEXT NOT NULL DEFAULT 'wanted'
+                    CHECK (status IN ('wanted', 'in progress', 'ready', 'adopted', 'dropped')),
+        approved    INTEGER NOT NULL DEFAULT 0,
+        link        TEXT NOT NULL DEFAULT '',
+        created_at  TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        UNIQUE (project_id, name)
+    );
+    -- swap: the line uses candidate_id instead of its pick. add: the line is
+    -- used only when this design is. remove: the line isn't needed.
+    CREATE TABLE design_changes (
+        id            INTEGER PRIMARY KEY,
+        design_id     INTEGER NOT NULL REFERENCES designs(id) ON DELETE CASCADE,
+        line_id       INTEGER NOT NULL REFERENCES lines(id) ON DELETE CASCADE,
+        action        TEXT NOT NULL CHECK (action IN ('swap', 'add', 'remove')),
+        candidate_id  INTEGER REFERENCES candidates(id) ON DELETE CASCADE,
+        qty           REAL,
+        note          TEXT NOT NULL DEFAULT '',
+        UNIQUE (design_id, line_id)
+    );
+
+    CREATE TABLE questions (
+        id           INTEGER PRIMARY KEY,
+        project_id   INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+        line_id      INTEGER REFERENCES lines(id) ON DELETE CASCADE,
+        for_whom     TEXT NOT NULL CHECK (for_whom IN ('design', 'purchasing', 'lenny')),
+        body         TEXT NOT NULL,
+        assumption   TEXT NOT NULL DEFAULT '',
+        asked_by     TEXT NOT NULL DEFAULT '',
+        asked_at     TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        answer       TEXT NOT NULL DEFAULT '',
+        evidence     TEXT NOT NULL DEFAULT '',
+        answered_by  TEXT NOT NULL DEFAULT '',
+        answered_at  TEXT
+    );
+
+    CREATE TABLE orders (
+        id           INTEGER PRIMARY KEY,
+        supplier     TEXT NOT NULL,
+        reference    TEXT NOT NULL DEFAULT '',
+        url          TEXT NOT NULL DEFAULT '',
+        status       TEXT NOT NULL DEFAULT 'placed' CHECK (status IN ('placed', 'arrived', 'cancelled')),
+        shipping     REAL NOT NULL DEFAULT 0,
+        tariff       REAL NOT NULL DEFAULT 0,
+        notes        TEXT NOT NULL DEFAULT '',
+        ordered_at   TEXT NOT NULL DEFAULT CURRENT_DATE,
+        arrived_at   TEXT
+    );
+    CREATE TABLE order_items (
+        id            INTEGER PRIMARY KEY,
+        order_id      INTEGER NOT NULL REFERENCES orders(id) ON DELETE CASCADE,
+        line_id       INTEGER REFERENCES lines(id) ON DELETE SET NULL,
+        candidate_id  INTEGER REFERENCES candidates(id) ON DELETE SET NULL,
+        description   TEXT NOT NULL,
+        mpn           TEXT NOT NULL DEFAULT '',
+        qty           REAL NOT NULL,
+        unit_price    REAL NOT NULL DEFAULT 0
+    );
+    CREATE INDEX order_items_line ON order_items(line_id);
+
+    -- Claude's sign-in (OAuth). Tokens and codes are stored as hashes.
+    CREATE TABLE oauth_clients (
+        id          TEXT PRIMARY KEY,
+        info        TEXT NOT NULL,
+        created_at  TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+    );
+    CREATE TABLE oauth_grants (
+        hash        TEXT PRIMARY KEY,
+        kind        TEXT NOT NULL CHECK (kind IN ('request', 'code', 'access', 'refresh')),
+        client_id   TEXT NOT NULL REFERENCES oauth_clients(id) ON DELETE CASCADE,
+        data        TEXT NOT NULL,
+        password    TEXT NOT NULL DEFAULT '',
+        expires_at  INTEGER NOT NULL
+    );
+    """,
 ]
+
+
+class Connection(sqlite3.Connection):
+    """`with conn:` blocks nest: only the outermost commits or rolls back, so
+    several store calls can be made all-or-nothing."""
+
+    _depth = 0
+
+    def __enter__(self):
+        self._depth += 1
+        return super().__enter__()
+
+    def __exit__(self, *exc):
+        self._depth -= 1
+        return False if self._depth else super().__exit__(*exc)
 
 
 def connect(path: str | os.PathLike | None = None) -> sqlite3.Connection:
     """Open the database, apply pending migrations and return the connection."""
-    db_path = str(path if path is not None else DEFAULT_DB_PATH)
-    conn = sqlite3.connect(db_path, check_same_thread=False)
-    conn.row_factory = sqlite3.Row
-    conn.execute("PRAGMA foreign_keys = ON")
-    if db_path != ":memory:":
+    conn = _open(path)
+    if str(path if path is not None else DEFAULT_DB_PATH) != ":memory:":
         conn.execute("PRAGMA journal_mode = WAL")
     migrate(conn)
+    history.attach(conn)
+    return conn
+
+
+def session(path: str | os.PathLike, actor: str = "", kind: str = "system",
+            reason: str = "", approval: str = "") -> sqlite3.Connection:
+    """A short-lived connection to an already migrated database. With an actor,
+    what it changes is recorded in the history as one action by them."""
+    conn = _open(path)
+    if actor:
+        history.attach(conn)
+        history.act(conn, actor, kind, reason, approval)
+    return conn
+
+
+def _open(path) -> sqlite3.Connection:
+    conn = sqlite3.connect(str(path if path is not None else DEFAULT_DB_PATH),
+                           check_same_thread=False, timeout=15, factory=Connection)
+    conn.row_factory = sqlite3.Row
+    conn.execute("PRAGMA foreign_keys = ON")
     return conn
 
 
 def migrate(conn: sqlite3.Connection) -> None:
     version = conn.execute("PRAGMA user_version").fetchone()[0]
+    path = conn.execute("PRAGMA database_list").fetchone()["file"]
+    if path and 0 < version < len(MIGRATIONS):
+        backup = Path(f"{path}.v{version}.bak")
+        if not backup.exists():
+            conn.execute("VACUUM INTO ?", (str(backup),))
     for i, script in enumerate(MIGRATIONS[version:], start=version + 1):
         with conn:
             conn.executescript(script)

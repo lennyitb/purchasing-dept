@@ -15,7 +15,7 @@ import time
 from datetime import date
 from typing import Callable
 
-from . import db, discovery, offers, store
+from . import db, discovery, history, offers, store
 from .recipes import RECIPES, query_for
 
 log = logging.getLogger("purchasing.worker")
@@ -105,6 +105,7 @@ class Worker(threading.Thread):
 
     def run(self):
         conn = db.connect(self.db_path)
+        history.act(conn, "Price worker", "worker")
         offers.requeue_stuck(conn)
         discovery.requeue_stuck(conn)
         browser = Browser()

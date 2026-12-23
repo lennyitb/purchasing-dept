@@ -4,11 +4,14 @@
 {% block content %}
 <div class="project-head">
   <input class="h1" value="{{ p.name }}" data-api="/api/projects/{{ p.id }}" data-field="name" aria-label="Project name">
-  <button class="danger small" data-delete="/api/projects/{{ p.id }}" data-confirm="Delete {{ p.name }} and all its lines and variants?" data-then="/projects">Delete project</button>
+  <button class="danger small" data-delete="/api/projects/{{ p.id }}" data-confirm="Delete {{ p.name }} and all its lines and variants? You can undo this from the History page." data-then="/projects">Delete project</button>
 </div>
 <div class="meta">
   <label>Source doc <input type="url" value="{{ p.source_url }}" data-api="/api/projects/{{ p.id }}" data-field="source_url" placeholder="https://"></label>
   {% if p.source_url %}<a href="{{ p.source_url }}" target="_blank" rel="noopener">open</a>{% endif %}
+</div>
+<div class="meta">
+  <label>Claude project that designs it <input value="{{ p.claude_project }}" data-api="/api/projects/{{ p.id }}" data-field="claude_project"></label>
 </div>
 <textarea class="notes" rows="2" placeholder="Project notes" data-api="/api/projects/{{ p.id }}" data-field="notes">{{ p.notes }}</textarea>
 
@@ -41,5 +44,39 @@
   <button>Add variant</button>
 </form>
 
+<h2 id="designs">Alternative designs</h2>
+<p class="hint">Design work that makes a cheaper but harder alternative usable. Once one is ready, the order proposal uses it when that costs less. Adopting it makes its parts the picks.</p>
+<p><label class="switch"><input type="checkbox" {% if p.design_ok %}checked{% endif %} data-api="/api/projects/{{ p.id }}" data-field="design_ok" data-reload> Claudes may start board changes and redesigns without asking me</label>
+<span class="muted small">Small changes never need asking.</span></p>
+{% if designs %}
+<table class="grid">
+  <thead><tr><th>Design</th><th>Effort</th><th>Status</th><th>Changes</th><th></th></tr></thead>
+  <tbody>
+  {% for d in designs %}{% set api = '/api/designs/' ~ d.id %}
+  <tr {% if d.status in ('adopted', 'dropped') %}class="covered"{% endif %}>
+    <td><b>{{ d.name }}</b>{% if d.link %} <a href="{{ d.link }}" target="_blank" rel="noopener" class="small">the work</a>{% endif %}{% if d.summary %}<div class="muted small">{{ d.summary }}</div>{% endif %}</td>
+    <td class="nowrap"><span class="tag lv-{{ d.effort }}">{{ {'small':'small change','board':'board change','redesign':'redesign'}[d.effort] }}</span></td>
+    <td class="nowrap">{{ d.status }}{% if d.status == 'wanted' %}<div class="muted small">{{ 'a Claude may start' if d.may_start else 'waiting for you' }}</div>{% endif %}</td>
+    <td class="small">{% for c in d.changes %}<div>{{ {'swap':'Use','add':'Add','remove':'Remove'}[c.action] }} {% if c.action == 'swap' %}{{ c.mpn or c.description }} for {% endif %}<a href="/?open={{ c.line_id }}#line-{{ c.line_id }}">{{ c.function }}</a>{% if c.qty is not none %} × {{ '%g' % c.qty }}{% endif %}{% if c.note %} <span class="muted">{{ c.note }}</span>{% endif %}</div>{% else %}<span class="muted">not listed yet</span>{% endfor %}</td>
+    <td class="actions">
+      {% if d.status == 'wanted' and not d.may_start %}<button type="button" class="small" data-patch="{{ api }}" data-body='{"approved": true}'>Go ahead</button>{% endif %}
+      {% if d.status == 'ready' %}<button type="button" class="small" data-patch="{{ api }}" data-body='{"status": "adopted"}' title="Make its parts the picks">Adopt</button>{% endif %}
+      {% if d.status not in ('adopted', 'dropped') %}<button type="button" class="small plain" data-patch="{{ api }}" data-body='{"status": "dropped"}'>Drop</button>{% endif %}
+      {% if d.status == 'dropped' %}<button type="button" class="small plain" data-patch="{{ api }}" data-body='{"status": "wanted"}'>Bring back</button>{% endif %}
+    </td>
+  </tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% else %}<p class="muted">None yet. The order proposal lists alternatives that would pay for the work.</p>{% endif %}
+
+{% if questions %}<h2>Open questions</h2>
+<ul>{% for q in questions %}<li>{% if q.function %}<a href="/?open={{ q.line_id }}#line-{{ q.line_id }}">{{ q.function }}</a>: {% endif %}{{ q.body }} <span class="muted small">for {{ {'design':'the design project','purchasing':'purchasing','lenny':'you'}[q.for_whom] }}</span></li>{% endfor %}</ul>
+<p><a href="/questions">Answer questions</a></p>{% endif %}
+
+{% if archived %}<details><summary class="muted">Archived lines ({{ archived|length }})</summary>
+<ul>{% for l in archived %}<li>{{ l.function }} <button type="button" class="small plain" data-patch="/api/lines/{{ l.id }}" data-body='{"archived": false}'>Put back</button></li>{% endfor %}</ul></details>{% endif %}
+
+<p><a href="/history?project={{ p.id }}">History of {{ p.name }}</a></p>
 <p><a class="button-link" href="/?project={{ p.name|urlencode }}">Show {{ p.name }}'s parts ({{ p.lines|length }}) →</a></p>
 {% endblock %}

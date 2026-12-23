@@ -1,0 +1,16 @@
+{% extends "base.html" %}
+{% set nav = 'orders' %}
+{% block title %}Orders · Purchasing dept{% endblock %}
+{% block content %}
+<h1>Orders</h1>
+<p class="hint">What you bought. Parts on the way are taken off the shopping list, and marking an order arrived puts them into the inventory. Record one from the <a href="/proposal">order proposal</a>, or have a Claude record it.</p>
+{% for o in orders %}{% set api = '/api/orders/' ~ o.id %}
+<h2>{{ o.supplier }}{% if o.reference %} {{ o.reference }}{% endif %} <span class="muted small">${{ '%.2f' % o.total }} · ordered {{ o.ordered_at[:10] }}{% if o.arrived_at %} · arrived {{ o.arrived_at }}{% endif %}</span>
+<span class="tag {{ 'build' if o.status == 'arrived' }}">{{ {'placed':'on the way','arrived':'arrived','cancelled':'cancelled'}[o.status] }}</span></h2>
+<table class="grid"><thead><tr><th>Part</th><th>For</th><th class="num">Qty</th><th class="num">Each</th></tr></thead><tbody>
+{% for i in o['items'] %}<tr><td>{{ i.mpn or i.description }}</td><td>{% if i.line_id %}<a href="/?open={{ i.line_id }}#line-{{ i.line_id }}">{{ i.function }}</a> <span class="muted small">{{ i.project }}</span>{% endif %}</td><td class="num">{{ '%g' % i.qty }}</td><td class="num">${{ '%.4f' % i.unit_price if i.unit_price < 1 else '%.2f' % i.unit_price }}</td></tr>{% endfor %}
+</tbody></table>
+{% if o.status == 'placed' %}<p class="actions"><button type="button" class="small" data-patch="{{ api }}" data-body='{"status": "arrived"}'>It arrived</button>
+<button type="button" class="small plain" data-patch="{{ api }}" data-body='{"status": "cancelled"}'>Cancelled</button></p>{% endif %}
+{% else %}<p class="muted">No orders recorded yet.</p>{% endfor %}
+{% endblock %}
