@@ -123,3 +123,9 @@ table.history ul { margin: 2px 0; padding-left: 1.1rem; }
 form.ordered { margin: .6rem 0 0; }
 code.big { font-size: 1.1rem; user-select: all; }
 .cart-export { margin: 0.4rem 0; display: flex; gap: 0.8rem; align-items: center; flex-wrap: wrap; }
+dialog.long-edit { width: min(760px, 92vw); border: 1px solid #ccc; border-radius: 8px; padding: 1rem 1.2rem; }
+dialog.long-edit::backdrop { background: rgba(0, 0, 0, 0.25); }
+dialog.long-edit label { display: block; }
+dialog.long-edit .long-title { display: block; font-weight: 600; margin-bottom: 0.4rem; }
+dialog.long-edit textarea { width: 100%; box-sizing: border-box; font: inherit; font-size: 1rem; line-height: 1.45; min-height: 12rem; resize: vertical; }
+dialog.long-edit .actions { margin: 0.6rem 0 0; }

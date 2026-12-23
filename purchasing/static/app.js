@@ -224,3 +224,55 @@ document.addEventListener("submit", (ev) => {
   if (!f) return;
   f.action = `/candidates/${f.elements.candidate.value}/offers`;
 });
+
+// Long text (specs, notes): clicking one opens a big editor instead of a
+// one-line box. Save writes it back and auto-saves; Esc or Cancel leaves it.
+(function () {
+  const LONG = 'input[data-api][data-field="spec"], input[data-api][data-field="notes"], input[data-api][data-field="interchange_note"]';
+  let dlg, area, title, target;
+
+  function build() {
+    dlg = document.createElement("dialog");
+    dlg.className = "long-edit";
+    dlg.innerHTML = '<form method="dialog"><label><span class="long-title"></span>' +
+      '<textarea rows="10"></textarea></label>' +
+      '<p class="actions"><button value="save">Save</button> ' +
+      '<button value="cancel" class="plain" formnovalidate>Cancel</button>' +
+      '<span class="muted small"> Ctrl/⌘+Enter saves, Esc cancels</span></p></form>';
+    document.body.appendChild(dlg);
+    area = dlg.querySelector("textarea");
+    title = dlg.querySelector(".long-title");
+    dlg.addEventListener("close", () => {
+      if (dlg.returnValue === "save" && target && area.value !== target.value) {
+        target.value = area.value.replace(/\s*\n\s*/g, " ").trim();
+        target.dispatchEvent(new Event("change", { bubbles: true }));
+      }
+      if (target) target.blur();
+      target = null;
+    });
+    area.addEventListener("keydown", (ev) => {
+      if (ev.key === "Enter" && (ev.ctrlKey || ev.metaKey)) { ev.preventDefault(); dlg.close("save"); }
+    });
+    // A click on the backdrop saves, like clicking away from a field.
+    dlg.addEventListener("click", (ev) => { if (ev.target === dlg) dlg.close("save"); });
+  }
+
+  function open(input) {
+    if (!dlg) build();
+    target = input;
+    const row = input.closest("tr");
+    const fn = row && row.querySelector('[data-field="function"], [data-field="mpn"], [data-field="name"], [data-field="description"]');
+    const what = input.getAttribute("aria-label") || input.dataset.field;
+    title.textContent = what + (fn && fn.value ? " · " + fn.value : "");
+    area.value = input.value;
+    area.placeholder = input.placeholder || "";
+    dlg.returnValue = "";
+    dlg.showModal();
+    area.focus();
+  }
+
+  document.addEventListener("focusin", (ev) => {
+    const el = ev.target;
+    if (el.matches && el.matches(LONG) && !target) open(el);
+  });
+})();
