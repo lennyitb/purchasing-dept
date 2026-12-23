@@ -136,3 +136,14 @@ code.big { font-size: 1.1rem; user-select: all; }
 .cart-export { margin: 0.4rem 0; display: flex; gap: 0.8rem; align-items: center; flex-wrap: wrap; }
 textarea.long-edit { position: absolute; z-index: 50; box-sizing: border-box; height: 9.5em; padding: 4px 6px; font: inherit; line-height: 1.4; border: 1px solid var(--accent); border-radius: 4px; background: var(--input); color: var(--fg); box-shadow: 0 4px 16px var(--shadow); resize: both; }
 input.long-open { visibility: hidden; }
+/* The parts table: narrow enough to fit a laptop window. Long specs and notes
+   open in a tall box when clicked, so their cells can be short. */
+main.wide-page { max-width: none; }
+table.lines > tbody > tr > td > input.wide { min-width: 8.5rem; }
+table.lines > tbody > tr > td > input.cat { min-width: 5.5rem; }
+table.lines > tbody > tr > td > select { min-width: 5.5rem; }
+table.lines > tbody > tr > td.parts { min-width: 11rem; }
+table.lines > tbody > tr > td.chips { white-space: normal; }
+table.lines > tbody > tr > td.chips button.chip { margin-bottom: 2px; }
+table.lines > tbody > tr > td > input.qty { min-width: 2.5rem; width: 3.2rem; }
+table.lines tr.filters select[data-filter="pinned"], table.lines tr.filters select[data-filter="footprint_free"] { min-width: 3rem; }
